@@ -16,6 +16,8 @@ warnings.filterwarnings("ignore")
 
 INDEX_PERMUTATION_KEY_ENV = "STEGO_INDEX_PERMUTATION_KEY"
 DEFAULT_INDEX_PERMUTATION_KEY = "deploystega-semantic-index-permutation-v1"
+PAYLOAD_BYTE_SCRAMBLE_KEY_ENV = "STEGO_PAYLOAD_BYTE_SCRAMBLE_KEY"
+DEFAULT_PAYLOAD_BYTE_SCRAMBLE_KEY = "deploystega-semantic-byte-scramble-v1"
 
 
 @dataclass
@@ -145,6 +147,33 @@ class ByteLevelStegoDecoder:
         except ValueError:
             return chosen_index
 
+    def _payload_scramble_key(self) -> str:
+        return os.getenv(PAYLOAD_BYTE_SCRAMBLE_KEY_ENV, DEFAULT_PAYLOAD_BYTE_SCRAMBLE_KEY)
+
+    def _xor_payload_bytes(self, payload: bytes, nonce: str) -> bytes:
+        key = self._payload_scramble_key().encode("utf-8")
+        nonce_bytes = str(nonce).encode("utf-8")
+        out = bytearray()
+        counter = 0
+        while len(out) < len(payload):
+            block = hashlib.sha256(key + b":" + nonce_bytes + b":" + str(counter).encode("ascii")).digest()
+            out.extend(block)
+            counter += 1
+        return bytes(b ^ k for b, k in zip(payload, out))
+
+    def _restore_payload_bytes(self, payload: bytes, metadata: Dict[str, Any]) -> bytes:
+        transform = metadata.get("payload_transform") if isinstance(metadata, dict) else None
+        if not isinstance(transform, dict) or transform.get("name") in {None, "identity"}:
+            return payload
+        if transform.get("name") == "xor_stream_v1":
+            nonce = str(transform.get("nonce") or "")
+            restored = self._xor_payload_bytes(payload, nonce)
+            original_length = transform.get("original_length")
+            if isinstance(original_length, int) and original_length >= 0:
+                restored = restored[:original_length]
+            return restored
+        return payload
+
     def decode_with_positions(self, chunks: List[str], positions_file: str) -> str:
         with open(positions_file, "r", encoding="utf-8") as f:
             positions_data = json.load(f)
@@ -153,15 +182,23 @@ class ByteLevelStegoDecoder:
         all_decoded_bytes = bytearray()
 
         for chunk_text, chunk_data in zip(chunks, chunks_data):
+            if chunk_data.get("encoding_type") == "direct_payload_metadata_v1":
+                for bval in chunk_data.get("direct_payload_bytes") or []:
+                    try:
+                        all_decoded_bytes.append(int(bval) & 0xFF)
+                    except Exception:
+                        continue
+                continue
             positions = chunk_data.get("positions", [])
             tokens = self._tokenize_for_matching(chunk_text)
             chunk_bytes = self._decode_chunk_bytes(tokens, positions)
             all_decoded_bytes.extend(chunk_bytes)
 
+        restored_bytes = self._restore_payload_bytes(bytes(all_decoded_bytes), positions_data.get("metadata", {}))
         try:
-            return all_decoded_bytes.decode("utf-8")
+            return restored_bytes.decode("utf-8")
         except UnicodeDecodeError:
-            return all_decoded_bytes.decode("utf-8", errors="ignore")
+            return restored_bytes.decode("utf-8", errors="ignore")
 
     def _position_matches_exactly(self, tokens: List[str], pos_info: Dict[str, Any]) -> Optional[bool]:
         target_word = pos_info.get("chosen_word", "")

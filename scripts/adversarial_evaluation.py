@@ -419,8 +419,51 @@ def file_has_routing_events(filepath: Path) -> bool:
     return False
 
 
+def public_artifact_group_key_from_file(filepath: Path) -> Optional[str]:
+    """Return the first comparable public PR/Issue artifact key in a trace.
+
+    Semantic detectors should not get train/test leakage from the same public
+    artifact appearing in both splits. The previous full evaluation grouped by
+    experiment_id, while the smoke diagnostic grouped by artifact; this mismatch
+    made smoke results look cleaner than the final detector setup.
+    """
+    try:
+        with open(filepath, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                obj = json.loads(line)
+                events = obj.get("events") if isinstance(obj, dict) and isinstance(obj.get("events"), list) else [obj]
+                for event in events:
+                    if not isinstance(event, dict):
+                        continue
+                    artifact_class = str(event.get("artifact_class") or event.get("artifactClass") or "")
+                    raw_text = first_text_field(event)
+                    action_type = infer_action_type(event, artifact_class, bool(raw_text.strip()))
+                    if not is_comparable_semantic_support(artifact_class, action_type):
+                        continue
+                    identifier = event.get("identifier", event.get("repo"))
+                    if isinstance(identifier, list):
+                        ident = "/".join(str(x) for x in identifier)
+                    elif isinstance(identifier, tuple):
+                        ident = "/".join(str(x) for x in identifier)
+                    elif identifier is not None:
+                        ident = str(identifier)
+                    else:
+                        ident = filepath.stem
+                    return f"{artifact_class}:{ident}"
+    except Exception:
+        return None
+    return None
+
+
 def get_group_key_from_file(filepath: Path, group_key: str) -> str:
     first = read_first_json_object(filepath)
+    if group_key in {"public_artifact_key", "artifact_key"}:
+        artifact_group = public_artifact_group_key_from_file(filepath)
+        if artifact_group:
+            return artifact_group
     for key in (group_key, "experiment_id", "user_key", "source_user_key", "source_trace_id", "trace_id", "repo"):
         value = first.get(key)
         if value is not None and str(value).strip():
@@ -1281,7 +1324,7 @@ SOURCE_TRAILING_PR_RE = re.compile(r"\s*\(?#(?:PR)?\d{3,}\)?\s*$", re.IGNORECASE
 SOURCE_INLINE_REF_RE = re.compile(r"(?<![A-Za-z0-9_])#(?:\d{3,}|[A-Z][A-Z0-9_-]{2,})(?![A-Za-z0-9_])")
 SOURCE_LONG_HEX_RE = re.compile(r"\b[0-9a-f]{12,40}\b", re.IGNORECASE)
 SOURCE_HEADING_LABEL_RE = re.compile(
-    r"^\s*(summary|test plan|tests?|fixes?|closes?|resolves?|motivation|context|changes?|issue|problem|solution|release notes?|pr|generic|pr url|pull request url|issue url|url)\s*:?\s*",
+    r"^\s*(summary|test plan|tests?|fixes?|closes?|resolves?|motivation|context|changes?|issue|problem|solution|release notes?|pr|generic|pr url|pull request url|issue url|url|feat|chore|docs|build|ci|refactor|perf|style)\s*:?\s*",
     re.IGNORECASE,
 )
 SOURCE_URL_LABEL_RE = re.compile(r"\b(?:pr|pull request|issue)?\s*url\b", re.IGNORECASE)

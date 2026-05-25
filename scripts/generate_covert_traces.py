@@ -13,6 +13,7 @@ else:
     print("[INFO] Azure OpenAI environment not fully configured", flush=True)
 
 import argparse
+import html
 import concurrent.futures
 import json
 import math
@@ -39,7 +40,7 @@ from scripts.experiment_context import load_experiment_context
 
 
 
-PUBLIC_ARTIFACT_CONTEXT_SCHEMA_VERSION = 2
+PUBLIC_ARTIFACT_CONTEXT_SCHEMA_VERSION = 4
 
 
 def _artifact_identifier_number(identifier: Sequence[Any]) -> Optional[int]:
@@ -53,15 +54,55 @@ def _artifact_identifier_number(identifier: Sequence[Any]) -> Optional[int]:
 
 def _github_json_public(url: str) -> Any:
     import urllib.request
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "DeployStega-semantic-context",
+    }
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=12) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _github_html_public_title(owner: str, repo: str, artifact_class: str, number: int) -> str:
+    """Best-effort public title fallback when GitHub API rate limit is exhausted.
+
+    This uses only the public artifact page title/OG metadata, never benign trace
+    text or body content. It keeps generated chunks on the routed artifact topic
+    even when unauthenticated API requests are rate-limited by the VM IP.
+    """
+    import urllib.request
+    kind = "pull" if artifact_class == "PullRequest" else "issues"
+    url = f"https://github.com/{owner}/{repo}/{kind}/{number}"
     req = urllib.request.Request(
         url,
         headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "DeployStega-semantic-context",
+            "Accept": "text/html,application/xhtml+xml",
+            "User-Agent": "Mozilla/5.0 DeployStega-semantic-context",
         },
     )
     with urllib.request.urlopen(req, timeout=12) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        page = resp.read().decode("utf-8", errors="ignore")
+    title = ""
+    m = re.search(r'<meta\s+property=["\']og:title["\']\s+content=["\']([^"\']+)["\']', page, flags=re.I)
+    if m:
+        title = m.group(1)
+    else:
+        m = re.search(r"<title>(.*?)</title>", page, flags=re.I | re.S)
+        if m:
+            title = m.group(1)
+    title = html.unescape(re.sub(r"\s+", " ", title)).strip()
+    if not title:
+        return ""
+    if artifact_class == "PullRequest":
+        title = re.sub(rf"\s+by\s+[^·]+\s+·\s+Pull Request #{number}.*$", "", title).strip()
+        title = re.sub(rf"\s+·\s+Pull Request #{number}.*$", "", title).strip()
+    else:
+        title = re.sub(rf"\s+·\s+Issue #{number}.*$", "", title).strip()
+    title = re.sub(r"\s+·\s+GitHub$", "", title).strip()
+    return title[:240]
 
 
 def _clean_public_artifact_body(body: str, limit: int = 1200) -> str:
@@ -111,11 +152,14 @@ def fetch_public_artifact_context(
         "milestone": "",
         "file_paths": [],
         "body_excerpt": "",
+        "state": "",
+        "merged": False,
     }
     try:
         issue = _github_json_public(f"https://api.github.com/repos/{owner}/{repo}/issues/{number}")
         if isinstance(issue, dict):
             context["title"] = str(issue.get("title") or "")[:240]
+            context["state"] = str(issue.get("state") or "")[:40]
             context["body_excerpt"] = _clean_public_artifact_body(str(issue.get("body") or ""))
             labels = issue.get("labels") if isinstance(issue.get("labels"), list) else []
             context["labels"] = [str(x.get("name") or "")[:80] for x in labels if isinstance(x, dict) and x.get("name")][:16]
@@ -125,7 +169,23 @@ def fetch_public_artifact_context(
     except Exception as exc:
         context["metadata_error"] = type(exc).__name__
 
+    if not context.get("title"):
+        try:
+            html_title = _github_html_public_title(owner, repo, artifact_class, number)
+            if html_title:
+                context["title"] = html_title
+                context["metadata_title_source"] = "github_html"
+        except Exception as exc:
+            context["html_metadata_error"] = type(exc).__name__
+
     if artifact_class == "PullRequest":
+        try:
+            pr = _github_json_public(f"https://api.github.com/repos/{owner}/{repo}/pulls/{number}")
+            if isinstance(pr, dict):
+                context["state"] = str(pr.get("state") or context.get("state") or "")[:40]
+                context["merged"] = bool(pr.get("merged") or pr.get("merged_at"))
+        except Exception:
+            pass
         try:
             files = _github_json_public(f"https://api.github.com/repos/{owner}/{repo}/pulls/{number}/files?per_page=60")
             if isinstance(files, list):
@@ -331,8 +391,16 @@ def load_semantic_artifact_distribution(
     subset of identifiers that actually had body edits. We use only identifiers
     and text-field presence, never benign text content, so the generator remains
     independent while the semantic comparison is on the same artifact support.
+
+    If STEGO_ROUTE_POOL_PRESERVE_EVENT_SUPPORT is enabled, repeated identifiers
+    are intentionally retained to match benign text-event support by metadata
+    count. This is distributional metadata weighting, not exemplar or word use.
     """
     out: Dict[Tuple[str, str], Dict[str, List[List[Any]]]] = defaultdict(lambda: defaultdict(list))
+    seen: Dict[Tuple[str, str], Dict[str, set[Tuple[Any, ...]]]] = defaultdict(lambda: defaultdict(set))
+    preserve_event_support = str(
+        os.environ.get("STEGO_ROUTE_POOL_PRESERVE_EVENT_SUPPORT", "")
+    ).strip().lower() in {"1", "true", "yes", "on"}
     for fpath in sorted(Path(benign_dir).glob("user_*.jsonl")):
         try:
             with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
@@ -355,6 +423,11 @@ def load_semantic_artifact_distribution(
                         and event_has_text(event)
                     ):
                         repo_key = (str(identifier[0]), str(identifier[1]))
+                        ident_key = tuple(identifier)
+                        if not preserve_event_support:
+                            if ident_key in seen[repo_key][artifact_class]:
+                                continue
+                            seen[repo_key][artifact_class].add(ident_key)
                         out[repo_key][artifact_class].append(list(identifier))
         except Exception:
             continue
@@ -1217,19 +1290,256 @@ def process_one_secret(
 
         semantic_classes = [cls for cls, _ in semantic_candidates]
         semantic_weights = [max(1, int(weight)) for _, weight in semantic_candidates]
-        semantic_artifact_class = rng.choices(semantic_classes, weights=semantic_weights, k=1)[0]
-        semantic_action = "edit" if semantic_artifact_class in {"PullRequest", "Issue"} else "comment"
 
-        semantic_identifier = None
+        # Build the text-bearing artifact support before spending LLM calls.
+        # A prior "rotation" patch changed identifiers after generation, but a
+        # secret could still land all chunks on one public artifact/repo context
+        # when the route pool was tiny. That created repeated topic/style terms
+        # and made semantic AUC stubbornly high. Skip under-supported repos for
+        # sender payload generation; this preserves binning while removing an
+        # artifact-multiplicity source leak.
+        precomputed_route_pool: List[Tuple[str, List[Any], str, str]] = []
         if semantic_artifact_identifiers:
-            candidate_identifiers = semantic_artifact_identifiers.get(semantic_artifact_class) or []
-            if candidate_identifiers:
-                semantic_identifier = list(rng.choice(candidate_identifiers))
-        if semantic_identifier is None:
-            semantic_identifier = choose_identifier_from_snapshot(snapshot, semantic_artifact_class, rng)
-        if semantic_identifier is None:
-            semantic_identifier = [owner, repo, 1]
-        semantic_url = build_web_url(semantic_artifact_class, semantic_identifier)
+            for cls in semantic_classes:
+                for ident in semantic_artifact_identifiers.get(cls, []) or []:
+                    ident_list = list(ident)
+                    precomputed_route_pool.append((cls, ident_list, build_web_url(cls, ident_list), "edit" if cls in {"PullRequest", "Issue"} else "comment"))
+        if str(os.environ.get("STEGO_DEDUP_ROUTE_POOL_FOR_PLACEMENT", "")).strip().lower() in {"1", "true", "yes", "on"}:
+            seen_routes: Set[str] = set()
+            unique_pool: List[Tuple[str, List[Any], str, str]] = []
+            for cls, ident, url, action in precomputed_route_pool:
+                key = f"{cls}:{'/'.join(str(x) for x in ident)}"
+                if key in seen_routes:
+                    continue
+                seen_routes.add(key)
+                unique_pool.append((cls, ident, url, action))
+            semantic_stats = verification_stats.setdefault("semantic_artifact", {})
+            semantic_stats["route_pool_events_before_dedup"] = len(precomputed_route_pool)
+            semantic_stats["route_pool_unique_after_dedup"] = len(unique_pool)
+            dedup_min_route_pool = int(os.environ.get("STEGO_MIN_PAYLOAD_ROUTE_POOL", "12"))
+            if len(unique_pool) >= dedup_min_route_pool:
+                precomputed_route_pool = unique_pool
+            else:
+                semantic_stats["route_pool_dedup_skipped_under_min"] = True
+        min_route_pool = int(os.environ.get("STEGO_MIN_PAYLOAD_ROUTE_POOL", "12"))
+        if semantic_artifact_identifiers and len(precomputed_route_pool) < min_route_pool:
+            verification_stats["failure_stage"] = "route_support"
+            verification_stats["error_message"] = f"payload route pool {len(precomputed_route_pool)} below STEGO_MIN_PAYLOAD_ROUTE_POOL={min_route_pool}"
+            print(f"  Secret {secret_id}: skipping repo with only {len(precomputed_route_pool)} payload artifacts (< {min_route_pool})")
+            return None, None, metrics.summary(), verification_stats
+
+        def _encoding_shape_for_current_bins() -> Tuple[int, int]:
+            """Return (choices_per_byte, bits_per_choice) for the active bins."""
+            try:
+                bins_path = Path(__file__).resolve().parent.parent / "token_binning_data" / "bins_k16.json"
+                with open(bins_path, "r", encoding="utf-8") as bf:
+                    bins_payload = json.load(bf)
+                bins_data = bins_payload.get("bins", bins_payload) if isinstance(bins_payload, dict) else bins_payload
+                sizes = [len([tok for tok in b if str(tok).strip()]) for b in bins_data if isinstance(b, list)]
+                if any(size >= 256 for size in sizes):
+                    return 1, 8
+                if sum(1 for size in sizes if size >= 16) >= 2:
+                    return 2, 4
+            except Exception:
+                pass
+            return 2, 4
+
+        def _effective_choices_per_chunk() -> int:
+            choices_per_byte, bits_per_choice = _encoding_shape_for_current_bins()
+            max_choices = max(1, int(os.environ.get("STEGO_MAX_CHOICES_PER_CHUNK", "4")))
+            target_bits = max(bits_per_choice, int(os.environ.get("STEGO_TARGET_BITS_PER_CHUNK", "32")))
+            # The encoder chunks by both target_bits_per_chunk and max choices.
+            # The old estimator ignored target_bits, so byte-mode runs built too
+            # few route contexts and later chunks fell back to unrelated metadata.
+            return max(1, min(max_choices, max(1, target_bits // bits_per_choice)))
+
+        def _estimate_payload_chunks_for_current_bins(text: str) -> int:
+            choices_per_byte, _bits_per_choice = _encoding_shape_for_current_bins()
+            effective_choices = _effective_choices_per_chunk()
+            return max(1, math.ceil((len(text.encode("utf-8")) * choices_per_byte) / effective_choices))
+
+        def _context_for_payload_route(route: Tuple[str, List[Any], str, str]) -> Dict[str, Any]:
+            cls, ident, _url, action = route
+            public_ctx = fetch_public_artifact_context(
+                owner=owner,
+                repo=repo,
+                artifact_class=cls,
+                identifier=ident,
+                cache_dir=output_sender_dir.parent / "_public_artifact_context_cache",
+            )
+            include_public_body_context = str(os.environ.get("STEGO_INCLUDE_PUBLIC_BODY_CONTEXT", "")).strip().lower() in {"1", "true", "yes", "on"}
+            include_public_file_context = str(os.environ.get("STEGO_INCLUDE_PUBLIC_FILE_CONTEXT", "")).strip().lower() in {"1", "true", "yes", "on"}
+            return {
+                "artifact_class": cls,
+                "action": action,
+                "repo_owner": owner,
+                "repo_name": repo,
+                "title": str(public_ctx.get("title") or ""),
+                "artifact_labels": [str(x) for x in (public_ctx.get("labels") or [])],
+                "milestone": str(public_ctx.get("milestone") or ""),
+                "file_paths": [str(x) for x in (public_ctx.get("file_paths") or [])] if include_public_file_context else [],
+                "parent_text": str(public_ctx.get("body_excerpt") or "") if include_public_body_context else "",
+                "state": str(public_ctx.get("state") or ""),
+                "merged": bool(public_ctx.get("merged")),
+            }
+
+        def _cover_semantic_text_for_route(cls: str, ident: List[Any]) -> str:
+            """Return a non-payload PR/Issue edit text from public metadata only.
+
+            This fixes a structural source mismatch: benign traces contain
+            ordinary PR/Issue edit text that carries no payload, while covert
+            traces previously had non-empty semantic_text almost only on payload
+            events. Public titles are metadata, not benign semantic bodies, and
+            no token-bin words are forced here.
+            """
+            if cls not in {"PullRequest", "Issue"}:
+                return ""
+            try:
+                public_ctx = fetch_public_artifact_context(
+                    owner=owner,
+                    repo=repo,
+                    artifact_class=cls,
+                    identifier=ident,
+                    cache_dir=output_sender_dir.parent / "_public_artifact_context_cache",
+                )
+            except Exception:
+                return ""
+            title = str(public_ctx.get("title") or "").replace("`", "")
+            title = re.sub(r"https?://\S+|github\.com/\S+", "", title, flags=re.I)
+            title = re.sub(r"\s+", " ", title).strip(" -|\t\r\n")
+            if len(title.split()) < 2 or len(title) > 220:
+                return ""
+            cover_status_prefix = str(
+                os.environ.get(
+                    "STEGO_COVER_STATUS_PREFIX",
+                    os.environ.get("STEGO_PUBLIC_STATUS_PREFIX", ""),
+                )
+            ).strip().lower() in {"1", "true", "yes", "on"}
+            if cover_status_prefix:
+                if cls == "PullRequest":
+                    prefix = "Merged pull request" if bool(public_ctx.get("merged")) else "Pull request"
+                else:
+                    state = str(public_ctx.get("state") or "").strip().lower()
+                    prefix = f"{state.capitalize()} issue" if state else "Issue"
+                title = f"{prefix}: {title}"
+            if str(os.environ.get("STEGO_COVER_METADATA_PAD", "")).strip().lower() in {"1", "true", "yes", "on"}:
+                metadata_bits: List[str] = []
+                for label in public_ctx.get("labels") or []:
+                    label_text = re.sub(r"[^A-Za-z0-9_.:/#-]+", " ", str(label)).strip(" -_/|\t\r\n")
+                    if label_text and label_text.lower() not in title.lower():
+                        metadata_bits.append(label_text)
+                    if len(metadata_bits) >= 2:
+                        break
+                for path in public_ctx.get("file_paths") or []:
+                    path_text = re.sub(r"\s+", " ", str(path).replace("`", "")).strip(" -|\t\r\n")
+                    if path_text and len(path_text) <= 120 and path_text.lower() not in title.lower():
+                        metadata_bits.append(path_text)
+                    if len(metadata_bits) >= 4:
+                        break
+                if metadata_bits:
+                    title = re.sub(r"\s+", " ", f"{title} {' '.join(metadata_bits)}").strip()
+            if str(os.environ.get("STEGO_TITLE_GRAFT_BODY_SHELL", "")).strip().lower() in {"1", "true", "yes", "on"}:
+                seed = sum(ord(ch) for ch in f"{cls}:{'/'.join(str(x) for x in ident)}")
+                if cls == "Issue":
+                    shells = [
+                        "{title}. Issue context kept with this report",
+                        "{title}. Current note stays with this issue",
+                        "{title}. Follow-up context remains on this report",
+                        "{title}. Report update kept in scope",
+                    ]
+                else:
+                    shells = [
+                        "{title}. Pull request context kept with this change",
+                        "{title}. Change note stays in scope",
+                        "{title}. Follow-up context remains on this change",
+                        "{title}. Update note kept with this pull request",
+                    ]
+                title = shells[seed % len(shells)].format(title=title.rstrip(" ."))
+                title = re.sub(r"\s+", " ", title).strip(" -")
+            if str(os.environ.get("STEGO_TITLE_GRAFT_EVENT_WRAPPER", "")).strip().lower() in {"1", "true", "yes", "on"}:
+                seed = sum(ord(ch) for ch in f"wrap:{cls}:{'/'.join(str(x) for x in ident)}")
+                if cls == "Issue":
+                    state = str(public_ctx.get("state") or "").strip().lower()
+                    status = f"{state.capitalize()} issue" if state else "Issue"
+                    wrappers = ["{title}", "{status}: {title}", "{title}", "Update: {title}", "{title} update", "Issue update: {title}"]
+                    title = wrappers[seed % len(wrappers)].format(title=title, status=status)
+                else:
+                    status = "Merged pull request" if bool(public_ctx.get("merged")) else "Pull request"
+                    wrappers = ["{title}", "{status}: {title}", "{title}", "Update: {title}", "{title} update", "Pull request update: {title}"]
+                    title = wrappers[seed % len(wrappers)].format(title=title, status=status)
+                title = re.sub(r"\s+", " ", title).strip(" -")
+            return title
+
+        def _build_payload_route_sequence(num_routes: int) -> List[Tuple[str, List[Any], str, str]]:
+            if not precomputed_route_pool or num_routes <= 0:
+                return []
+            pool = list(precomputed_route_pool)
+            rng.shuffle(pool)
+            max_events_per_artifact = int(os.environ.get("STEGO_PAYLOAD_MAX_EVENTS_PER_ARTIFACT", "0") or "0")
+            routes: List[Tuple[str, List[Any], str, str]] = []
+            if max_events_per_artifact <= 0:
+                for j in range(num_routes):
+                    if j and j % len(pool) == 0:
+                        rng.shuffle(pool)
+                    routes.append(pool[j % len(pool)])
+                return routes
+
+            # Keep long secrets from concentrating dozens of payload chunks on
+            # one public artifact. This is a placement-support cap, not a lexical
+            # filter: it preserves the same public route pool and simply rotates
+            # through more artifact identifiers before reusing one.
+            def _route_key(route: Tuple[str, List[Any], str, str]) -> str:
+                cls, ident, _url, _action = route
+                return f"{cls}:{'/'.join(str(x) for x in ident)}"
+
+            counts: Dict[str, int] = defaultdict(int)
+            cursor = 0
+            while len(routes) < num_routes:
+                added = False
+                for _ in range(len(pool)):
+                    route = pool[cursor % len(pool)]
+                    cursor += 1
+                    key = _route_key(route)
+                    if counts[key] >= max_events_per_artifact:
+                        continue
+                    routes.append(route)
+                    counts[key] += 1
+                    added = True
+                    break
+                if not added:
+                    counts.clear()
+                    rng.shuffle(pool)
+                    cursor = 0
+            return routes
+
+        estimated_payload_chunks = _estimate_payload_chunks_for_current_bins(secret_text)
+        payload_routes_for_context: List[Tuple[str, List[Any], str, str]] = _build_payload_route_sequence(estimated_payload_chunks)
+        route_contexts: List[Dict[str, Any]] = []
+        if payload_routes_for_context:
+            context_cache: Dict[str, Dict[str, Any]] = {}
+            for route in payload_routes_for_context:
+                route_key = f"{route[0]}:{'/'.join(str(x) for x in route[1])}"
+                if route_key not in context_cache:
+                    context_cache[route_key] = _context_for_payload_route(route)
+                route_contexts.append(context_cache[route_key])
+
+        if payload_routes_for_context:
+            semantic_artifact_class, semantic_identifier, semantic_url, semantic_action = payload_routes_for_context[0]
+            semantic_identifier = list(semantic_identifier)
+        else:
+            semantic_artifact_class = rng.choices(semantic_classes, weights=semantic_weights, k=1)[0]
+            semantic_action = "edit" if semantic_artifact_class in {"PullRequest", "Issue"} else "comment"
+
+            semantic_identifier = None
+            if semantic_artifact_identifiers:
+                candidate_identifiers = semantic_artifact_identifiers.get(semantic_artifact_class) or []
+                if candidate_identifiers:
+                    semantic_identifier = list(rng.choice(candidate_identifiers))
+            if semantic_identifier is None:
+                semantic_identifier = choose_identifier_from_snapshot(snapshot, semantic_artifact_class, rng)
+            if semantic_identifier is None:
+                semantic_identifier = [owner, repo, 1]
+            semantic_url = build_web_url(semantic_artifact_class, semantic_identifier)
         artifact_context = fetch_public_artifact_context(
             owner=owner,
             repo=repo,
@@ -1237,14 +1547,21 @@ def process_one_secret(
             identifier=semantic_identifier,
             cache_dir=output_sender_dir.parent / "_public_artifact_context_cache",
         )
+        include_public_body_context = str(os.environ.get("STEGO_INCLUDE_PUBLIC_BODY_CONTEXT", "")).strip().lower() in {"1", "true", "yes", "on"}
+        include_public_file_context = str(os.environ.get("STEGO_INCLUDE_PUBLIC_FILE_CONTEXT", "")).strip().lower() in {"1", "true", "yes", "on"}
         context_extra = {
             "repo_owner": owner,
             "repo_name": repo,
             "title": str(artifact_context.get("title") or ""),
             "artifact_labels": [str(x) for x in (artifact_context.get("labels") or [])],
             "milestone": str(artifact_context.get("milestone") or ""),
-            "file_paths": [str(x) for x in (artifact_context.get("file_paths") or [])],
-            "parent_text": str(artifact_context.get("body_excerpt") or ""),
+            "state": str(artifact_context.get("state") or ""),
+            "merged": bool(artifact_context.get("merged")),
+            "file_paths": [str(x) for x in (artifact_context.get("file_paths") or [])] if include_public_file_context else [],
+            # Direct body text is excluded in final/research runs; it can overlap
+            # with benign semantic bodies and would make the generator source-adjacent.
+            "parent_text": str(artifact_context.get("body_excerpt") or "") if include_public_body_context else "",
+            "chunk_contexts": route_contexts,
         }
         verification_stats["semantic_artifact"] = {
             "artifact_class": semantic_artifact_class,
@@ -1252,7 +1569,7 @@ def process_one_secret(
             "url": semantic_url,
             "title_available": bool(context_extra.get("title")),
             "file_path_count": len(context_extra.get("file_paths") or []),
-            "body_excerpt_available": bool(context_extra.get("parent_text")),
+            "body_context_used": bool(context_extra.get("parent_text")),
         }
 
         chunks = encode_secret_message_in_worker(
@@ -1324,21 +1641,96 @@ def process_one_secret(
         route_memory: Dict[str, List[Tuple[List[Any], str]]] = defaultdict(list)
         events: List[Dict[str, Any]] = []
 
-        fixed_identifier = semantic_identifier
-        fixed_url = semantic_url
-        fixed_artifact_class = semantic_artifact_class
+        # Spread payload chunks across the same public artifact support used by
+        # benign PR/Issue edit text. The previous implementation placed every
+        # chunk of a multi-chunk secret on one artifact, producing dozens of
+        # covert bodies for one PR/Issue while benign traces usually contain one
+        # body edit per artifact. That artifact multiplicity was a source leak
+        # and amplified repeated topic terms. This changes only placement support;
+        # token-binning positions and verification are already fixed before trace
+        # materialization.
+        # Use the exact route sequence whose metadata conditioned generation.
+        # Previously this was shuffled independently after encoding, so chunks
+        # generated from one artifact title/files were written onto another
+        # artifact. That produced glaring semantic mismatches (e.g. dependency
+        # bump prose on OpenWrt kernel PRs) and made TF-IDF separation look
+        # unfixable. If encoding produced more chunks than estimated, extend the
+        # same deterministic support sequence rather than falling back to an
+        # unrelated single artifact.
+        payload_routes: List[Tuple[str, List[Any], str, str]] = list(payload_routes_for_context[:num_events])
+        if len(payload_routes) < num_events:
+            payload_routes.extend(_build_payload_route_sequence(num_events - len(payload_routes)))
+        if len(payload_routes) < num_events:
+            fallback_route = (semantic_artifact_class, semantic_identifier, semantic_url, semantic_action)
+            payload_routes.extend([fallback_route] * (num_events - len(payload_routes)))
+
+        unique_payload_artifacts = {f"{cls}:{'/'.join(str(x) for x in ident)}" for cls, ident, _url, _action in payload_routes}
+        verification_stats["semantic_artifact"]["payload_artifact_count"] = len(unique_payload_artifacts)
+        verification_stats["semantic_artifact"]["payload_artifacts_rotated"] = len(unique_payload_artifacts) > 1
+
+        fixed_artifact_class, fixed_identifier, fixed_url, _fixed_action = payload_routes[0]
+
+        cover_route_pool: List[Tuple[str, List[Any], str, str]] = list(precomputed_route_pool)
+        cover_max_events_per_artifact = int(os.environ.get("STEGO_COVER_MAX_EVENTS_PER_ARTIFACT", "0") or "0")
+        if cover_max_events_per_artifact > 0 and cover_route_pool:
+            unique_cover_routes: List[Tuple[str, List[Any], str, str]] = []
+            seen_cover_routes: Set[str] = set()
+            for route in cover_route_pool:
+                cls, ident, _url, _action = route
+                key = f"{cls}:{'/'.join(str(x) for x in ident)}"
+                if key in seen_cover_routes:
+                    continue
+                seen_cover_routes.add(key)
+                unique_cover_routes.append(route)
+            if unique_cover_routes:
+                cover_route_pool = unique_cover_routes
+                rng.shuffle(cover_route_pool)
+
+        cover_counts_by_artifact: Dict[str, int] = defaultdict(int)
+        cover_cursor = 0
+
+        def _cover_route_key(route: Tuple[str, List[Any], str, str]) -> str:
+            cls, ident, _url, _action = route
+            return f"{cls}:{'/'.join(str(x) for x in ident)}"
+
+        def _choose_cover_route() -> Optional[Tuple[str, List[Any], str, str]]:
+            nonlocal cover_cursor
+            if not cover_route_pool:
+                return None
+            if cover_max_events_per_artifact <= 0:
+                return rng.choice(cover_route_pool)
+            for _ in range(len(cover_route_pool)):
+                route = cover_route_pool[cover_cursor % len(cover_route_pool)]
+                cover_cursor += 1
+                key = _cover_route_key(route)
+                if cover_counts_by_artifact[key] < cover_max_events_per_artifact:
+                    cover_counts_by_artifact[key] += 1
+                    return route
+            cover_counts_by_artifact.clear()
+            rng.shuffle(cover_route_pool)
+            cover_cursor = 0
+            route = cover_route_pool[cover_cursor % len(cover_route_pool)]
+            cover_cursor += 1
+            cover_counts_by_artifact[_cover_route_key(route)] = 1
+            return route
+
+        if "semantic_artifact" in verification_stats:
+            verification_stats["semantic_artifact"]["cover_route_pool_size"] = len(cover_route_pool)
+            verification_stats["semantic_artifact"]["cover_max_events_per_artifact"] = cover_max_events_per_artifact
 
         for i in range(target_events):
             payload_idx = payload_by_pos.get(i)
             is_payload = payload_idx is not None
             chunk = chunks[payload_idx] if is_payload else ""
-            action = semantic_action if is_payload else "view"
-            requested_cls = semantic_artifact_class if is_payload else sampled_classes[i]
+            if is_payload:
+                routed_cls, identifier, url, action = payload_routes[payload_idx]
+                requested_cls = routed_cls
+            else:
+                chunk = ""
+                action = "view"
+                requested_cls = sampled_classes[i]
 
-            if is_payload and fixed_identifier is not None:
-                identifier = fixed_identifier
-                url = fixed_url
-                routed_cls = fixed_artifact_class
+            if is_payload and identifier is not None:
                 metrics.strict += 1
                 route_memory[routed_cls].append((identifier, url))
             else:
@@ -1359,10 +1751,19 @@ def process_one_secret(
                     rng=rng,
                     metrics=metrics,
                 )
-                if is_payload and fixed_identifier is None:
-                    fixed_identifier = identifier
-                    fixed_url = url
-                    fixed_artifact_class = routed_cls
+
+            if not is_payload:
+                cover_rate = float(os.environ.get("STEGO_NONPAYLOAD_COVER_EDIT_RATE", "0.45"))
+                if rng.random() < max(0.0, min(1.0, cover_rate)):
+                    cover_route = _choose_cover_route()
+                    if cover_route is not None:
+                        routed_cls, identifier, url, action = cover_route
+                    if routed_cls in {"PullRequest", "Issue"}:
+                        cover_text = _cover_semantic_text_for_route(routed_cls, list(identifier or []))
+                        if cover_text:
+                            chunk = cover_text
+                            action = "edit"
+                            route_memory[routed_cls].append((identifier, url))
 
             event = {
                 "experiment_id": f"covert_{secret_id}",
@@ -1372,10 +1773,10 @@ def process_one_secret(
                 "action": action,
                 "identifier": identifier,
                 "url": url,
-                "semantic_text": chunk if is_payload else "",
+                "semantic_text": chunk,
                 "semantic_meaning": None,
                 "semantic_ref": None,
-                "semantic_label": "body_edit" if is_payload else "route_view",
+                "semantic_label": "body_edit" if is_payload else ("cover_body_edit" if chunk else "route_view"),
                 "semantic_content_type": f"{routed_cls}:{action}",
                 "timestamp": timestamps[i],
             }
@@ -1421,6 +1822,16 @@ def process_one_secret(
         return None, None, metrics.summary(), verification_stats
     finally:
         if positions_file:
+            keep_positions = str(os.environ.get("STEGO_KEEP_POSITIONS", "")).strip().lower() in {"1", "true", "yes", "on"}
+            if keep_positions:
+                try:
+                    pos_src = Path(positions_file)
+                    pos_dst_dir = output_sender_dir.parent / "positions"
+                    pos_dst_dir.mkdir(parents=True, exist_ok=True)
+                    pos_dst = pos_dst_dir / f"positions_{secret_id}.json"
+                    pos_dst.write_text(pos_src.read_text(encoding="utf-8"), encoding="utf-8")
+                except Exception:
+                    pass
             try:
                 os.unlink(positions_file)
             except Exception:
@@ -1548,6 +1959,41 @@ def main():
         semantic_artifact_classes, semantic_artifact_weights = ["PullRequest", "Issue"], [1, 1]
         semantic_artifact_distribution = {}
         benign_trace_lengths = []
+
+    # Research-valid feasibility filter: after deduplicating public artifact
+    # identifiers, many repos have only one or two PR/Issue edit surfaces.
+    # Sampling them for byte-level payloads guarantees route-support failures and
+    # collapses smoke reliability without teaching us anything about semantic
+    # indistinguishability. Filter the repo sampler using only public artifact
+    # identifiers/text-field presence from benign metadata; no benign semantic
+    # body text and no token/word curation are used.
+    if args.feasibility_dir and semantic_artifact_distribution:
+        min_route_pool = int(os.environ.get("STEGO_MIN_PAYLOAD_ROUTE_POOL", "12"))
+        support_counts = {
+            repo_key: sum(len(ids or []) for ids in class_map.values())
+            for repo_key, class_map in semantic_artifact_distribution.items()
+        }
+        original_repo_count = len(repos)
+        original_weight_total = sum(repo_weights) if repo_weights else 0
+        eligible = [
+            (repo_key, weight)
+            for repo_key, weight in zip(repos, repo_weights)
+            if support_counts.get(repo_key, 0) >= min_route_pool
+        ]
+        if eligible:
+            repos = [repo_key for repo_key, _weight in eligible]
+            repo_weights = [weight for _repo_key, weight in eligible]
+            print(
+                "Filtered semantic repo sampler to repos with enough deduped public PR/Issue edit support: "
+                f"{len(repos)}/{original_repo_count} repos kept, "
+                f"min_route_pool={min_route_pool}, "
+                f"weight_total={sum(repo_weights)}/{original_weight_total}"
+            )
+        else:
+            print(
+                "Warning: no repos met deduped semantic route support threshold; "
+                f"continuing unfiltered with min_route_pool={min_route_pool}"
+            )
     print(
         "Semantic payload artifact support: "
         + ", ".join(f"{cls}={weight}" for cls, weight in zip(semantic_artifact_classes, semantic_artifact_weights))
