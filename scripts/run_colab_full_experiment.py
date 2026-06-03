@@ -1640,6 +1640,17 @@ def main() -> None:
     parser.add_argument("--smoke-min-verification-rate", type=float, default=0.95)
     parser.add_argument("--smoke-min-successful-traces", type=int, default=20)
     parser.add_argument("--smoke-seed", type=int, default=123, help="Seed for smoke trace generation and grouped semantic diagnostic")
+    parser.add_argument(
+        "--encoding-mode",
+        choices=("selection", "token-bin"),
+        default=os.environ.get("DEPLOYSTEGA_ENCODING_MODE", "selection"),
+        help="Covert semantic encoding strategy. selection is the Shivank-style real-body lookup path.",
+    )
+    parser.add_argument("--selection-max-secret-bytes", type=int, default=64)
+    parser.add_argument("--selection-artifact-class", default="PullRequest")
+    parser.add_argument("--selection-codebook-key", default="deploystega-selection-v1")
+    parser.add_argument("--selection-retrieval-mode", choices=("hard-negative", "global"), default="hard-negative")
+    parser.add_argument("--selection-hard-negative-candidates", type=int, default=256)
     args = parser.parse_args()
 
     root = args.root.resolve()
@@ -1656,7 +1667,6 @@ def main() -> None:
     print(f"deployment={os.environ.get('AZURE_OPENAI_DEPLOYMENT') or os.environ.get('AZURE_OPENAI_DEPLOYMENT_NAME')}")
     print(f"api_version={os.environ.get('AZURE_OPENAI_API_VERSION')}")
 
-    corpus_path = find_external_semantic_corpus(root)
     route_repo_filter = collect_semantic_support_repositories(root / "benign_traces")
     if not route_repo_filter:
         route_repo_filter = collect_trace_repositories(root / "benign_traces")
@@ -1668,57 +1678,70 @@ def main() -> None:
         }, indent=2),
         encoding="utf-8",
     )
-    token_bin_count = int(os.environ.get("DEPLOYSTEGA_TOKEN_BIN_COUNT", "2"))
-    token_bin_size = int(os.environ.get("DEPLOYSTEGA_TOKEN_BIN_SIZE", "16"))
-    max_choices_for_estimate = int(os.environ.get("STEGO_MAX_CHOICES_PER_CHUNK", "4"))
-    target_bits_for_estimate = int(os.environ.get("STEGO_TARGET_BITS_PER_CHUNK", "32"))
-    bits_per_choice_for_estimate = 8 if token_bin_size >= 256 else 4
-    choices_per_byte_for_estimate = 1 if token_bin_size >= 256 else 2
-    effective_choices_for_estimate = max(
-        1,
-        min(max_choices_for_estimate, max(1, target_bits_for_estimate // bits_per_choice_for_estimate)),
-    )
-    estimated_bytes_per_chunk = max(1, effective_choices_for_estimate // choices_per_byte_for_estimate)
-    build_calibrated_token_bins(
-        corpus_path,
-        root / "secrets",
-        root / "token_binning_data" / "bins_k16.json",
-        out / "calibrated_token_bins_report.json",
-        seed=42,
-        bin_count=token_bin_count,
-        bin_size=token_bin_size,
-        repo_filter=None,
-    )
-    semantic_diagnostic_repeats = max(1, int(os.environ.get("DEPLOYSTEGA_SEMANTIC_DIAGNOSTIC_REPEATS", "5") or "5"))
 
-    style_profile_path = root / "token_binning_data" / "semantic_style_profile.json"
-    build_independent_semantic_style_profile(
-        corpus_path,
-        style_profile_path,
-        out / "semantic_style_profile_report.json",
-        repo_filter=None,
-    )
-    os.environ["STEGO_SEMANTIC_STYLE_PROFILE"] = str(style_profile_path)
-
-    # Do not feed raw exemplar bodies to the generator by default. Even when
-    # exemplars are drawn from an independent weekly corpus, the latest smoke
-    # showed the LLM copying exemplar topics (for example, one dependency-bump
-    # theme repeated across many chunks). That is a semantic source artifact and
-    # not research-clean. Keep only aggregate style-profile guidance unless an
-    # explicit ablation opts into raw independent exemplars.
-    use_raw_independent_exemplars = str(os.environ.get("STEGO_USE_RAW_INDEPENDENT_EXEMPLARS", "0")).strip().lower() in {"1", "true", "yes", "on"}
-    if use_raw_independent_exemplars:
-        exemplar_path = root / "token_binning_data" / "semantic_style_exemplars_external.jsonl"
-        build_independent_semantic_exemplars(
-            corpus_path,
-            exemplar_path,
-            out / "semantic_style_exemplars_report.json",
-            max_per_class=500,
-            seed=42,
+    estimated_bytes_per_chunk = 1
+    if args.encoding_mode == "token-bin":
+        corpus_path = find_external_semantic_corpus(root)
+        token_bin_count = int(os.environ.get("DEPLOYSTEGA_TOKEN_BIN_COUNT", "2"))
+        token_bin_size = int(os.environ.get("DEPLOYSTEGA_TOKEN_BIN_SIZE", "16"))
+        max_choices_for_estimate = int(os.environ.get("STEGO_MAX_CHOICES_PER_CHUNK", "4"))
+        target_bits_for_estimate = int(os.environ.get("STEGO_TARGET_BITS_PER_CHUNK", "32"))
+        bits_per_choice_for_estimate = 8 if token_bin_size >= 256 else 4
+        choices_per_byte_for_estimate = 1 if token_bin_size >= 256 else 2
+        effective_choices_for_estimate = max(
+            1,
+            min(max_choices_for_estimate, max(1, target_bits_for_estimate // bits_per_choice_for_estimate)),
         )
-        os.environ["STEGO_BENIGN_EXEMPLARS_PATH"] = str(exemplar_path)
+        estimated_bytes_per_chunk = max(1, effective_choices_for_estimate // choices_per_byte_for_estimate)
+        build_calibrated_token_bins(
+            corpus_path,
+            root / "secrets",
+            root / "token_binning_data" / "bins_k16.json",
+            out / "calibrated_token_bins_report.json",
+            seed=42,
+            bin_count=token_bin_count,
+            bin_size=token_bin_size,
+            repo_filter=None,
+        )
+
+        style_profile_path = root / "token_binning_data" / "semantic_style_profile.json"
+        build_independent_semantic_style_profile(
+            corpus_path,
+            style_profile_path,
+            out / "semantic_style_profile_report.json",
+            repo_filter=None,
+        )
+        os.environ["STEGO_SEMANTIC_STYLE_PROFILE"] = str(style_profile_path)
+
+        # Do not feed raw exemplar bodies to the generator by default. Even when
+        # exemplars are drawn from an independent weekly corpus, the latest smoke
+        # showed the LLM copying exemplar topics. Keep only aggregate style-profile
+        # guidance unless an explicit ablation opts into raw independent exemplars.
+        use_raw_independent_exemplars = str(os.environ.get("STEGO_USE_RAW_INDEPENDENT_EXEMPLARS", "0")).strip().lower() in {"1", "true", "yes", "on"}
+        if use_raw_independent_exemplars:
+            exemplar_path = root / "token_binning_data" / "semantic_style_exemplars_external.jsonl"
+            build_independent_semantic_exemplars(
+                corpus_path,
+                exemplar_path,
+                out / "semantic_style_exemplars_report.json",
+                max_per_class=500,
+                seed=42,
+            )
+            os.environ["STEGO_BENIGN_EXEMPLARS_PATH"] = str(exemplar_path)
+        else:
+            os.environ.pop("STEGO_BENIGN_EXEMPLARS_PATH", None)
     else:
         os.environ.pop("STEGO_BENIGN_EXEMPLARS_PATH", None)
+        os.environ.pop("STEGO_SEMANTIC_STYLE_PROFILE", None)
+        (out / "selection_encoding_report.json").write_text(
+            json.dumps({
+                "encoding_mode": "selection",
+                "source": "Shivank-style real benign body selection; no direct LLM carrier generation",
+                "artifact_class": args.selection_artifact_class,
+                "max_secret_bytes": args.selection_max_secret_bytes,
+            }, indent=2),
+            encoding="utf-8",
+        )
 
     smoke_dir = out / "smoke_traces"
     full_dir = out / "covert_traces_full"
@@ -1726,21 +1749,36 @@ def main() -> None:
     if not args.skip_generation:
         if smoke_dir.exists():
             shutil.rmtree(smoke_dir)
-        smoke_cmd = [
-            sys.executable, "scripts/generate_covert_traces.py",
-            "--secrets-dir", "secrets",
-            "--output-dir", str(smoke_dir),
-            "--behavior-priors", "behavior_priors.json",
-            "--feasibility-dir", "benign_traces",
-            "--manifest", "experiments/experiment_manifest.json",
-            "--num-traces", str(args.smoke_traces),
-            "--workers", str(args.workers),
-            "--seed", str(args.smoke_seed),
-            "--max-secret-chunks", str(args.smoke_max_secret_chunks),
-            "--estimated-bytes-per-chunk", str(estimated_bytes_per_chunk),
-        ]
-        if args.diverse_repo_sampling:
-            smoke_cmd.append("--diverse-repo-sampling")
+        if args.encoding_mode == "selection":
+            smoke_cmd = [
+                sys.executable, "scripts/generate_selection_traces.py",
+                "--secrets-dir", "secrets",
+                "--benign-dir", "benign_traces",
+                "--output-dir", str(smoke_dir),
+                "--num-traces", str(args.smoke_traces),
+                "--seed", str(args.smoke_seed),
+                "--max-secret-bytes", str(args.selection_max_secret_bytes),
+                "--artifact-class", args.selection_artifact_class,
+                "--codebook-key", args.selection_codebook_key,
+                "--retrieval-mode", args.selection_retrieval_mode,
+                "--hard-negative-candidates", str(args.selection_hard_negative_candidates),
+            ]
+        else:
+            smoke_cmd = [
+                sys.executable, "scripts/generate_covert_traces.py",
+                "--secrets-dir", "secrets",
+                "--output-dir", str(smoke_dir),
+                "--behavior-priors", "behavior_priors.json",
+                "--feasibility-dir", "benign_traces",
+                "--manifest", "experiments/experiment_manifest.json",
+                "--num-traces", str(args.smoke_traces),
+                "--workers", str(args.workers),
+                "--seed", str(args.smoke_seed),
+                "--max-secret-chunks", str(args.smoke_max_secret_chunks),
+                "--estimated-bytes-per-chunk", str(estimated_bytes_per_chunk),
+            ]
+            if args.diverse_repo_sampling:
+                smoke_cmd.append("--diverse-repo-sampling")
         run(smoke_cmd, cwd=root, log_path=log_dir / "01_smoke_generation.log")
 
         smoke_summary = json.loads((smoke_dir / "generation_summary.json").read_text())
@@ -1781,24 +1819,39 @@ def main() -> None:
             return
 
         full_dir.mkdir(parents=True, exist_ok=True)
-        run([
-            sys.executable, "scripts/generate_covert_traces.py",
-            "--secrets-dir", "secrets",
-            "--output-dir", str(full_dir),
-            "--behavior-priors", "behavior_priors.json",
-            "--feasibility-dir", "benign_traces",
-            "--manifest", "experiments/experiment_manifest.json",
-            "--num-traces", str(args.target_traces),
-            "--workers", str(args.workers),
-            "--seed", "42",
-            "--estimated-bytes-per-chunk", str(estimated_bytes_per_chunk),
-            "--min-secret-keep-rate", "0.95",
-        ], cwd=root, log_path=log_dir / "02_full_generation.log")
+        if args.encoding_mode == "selection":
+            run([
+                sys.executable, "scripts/generate_selection_traces.py",
+                "--secrets-dir", "secrets",
+                "--benign-dir", "benign_traces",
+                "--output-dir", str(full_dir),
+                "--num-traces", str(args.target_traces),
+                "--seed", "42",
+                "--max-secret-bytes", str(args.selection_max_secret_bytes),
+                "--artifact-class", args.selection_artifact_class,
+                "--codebook-key", args.selection_codebook_key,
+                "--retrieval-mode", args.selection_retrieval_mode,
+                "--hard-negative-candidates", str(args.selection_hard_negative_candidates),
+            ], cwd=root, log_path=log_dir / "02_full_generation.log")
+        else:
+            run([
+                sys.executable, "scripts/generate_covert_traces.py",
+                "--secrets-dir", "secrets",
+                "--output-dir", str(full_dir),
+                "--behavior-priors", "behavior_priors.json",
+                "--feasibility-dir", "benign_traces",
+                "--manifest", "experiments/experiment_manifest.json",
+                "--num-traces", str(args.target_traces),
+                "--workers", str(args.workers),
+                "--seed", "42",
+                "--estimated-bytes-per-chunk", str(estimated_bytes_per_chunk),
+                "--min-secret-keep-rate", "0.95",
+            ], cwd=root, log_path=log_dir / "02_full_generation.log")
 
-        run([
-            sys.executable, "scripts/remove_semantic_backticks.py", str(full_dir),
-            "--summary-path", str(full_dir / "backtick_cleanup_summary.json"),
-        ], cwd=root, log_path=log_dir / "03_backtick_cleanup.log")
+            run([
+                sys.executable, "scripts/remove_semantic_backticks.py", str(full_dir),
+                "--summary-path", str(full_dir / "backtick_cleanup_summary.json"),
+            ], cwd=root, log_path=log_dir / "03_backtick_cleanup.log")
 
     sender_count = count_files(full_dir / "sender", "*.jsonl")
     receiver_count = count_files(full_dir / "receiver", "*.jsonl")
