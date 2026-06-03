@@ -28,6 +28,7 @@ import importlib.util
 import json
 import math
 import os
+import re
 import sys
 import warnings
 from datetime import datetime, timezone
@@ -108,6 +109,34 @@ NUMERIC_STAT_NAMES = ("count", "mean", "std", "min", "max", "p1", "p5", "p25", "
 # these alone, regardless of semantics. The ablation re-runs without them to report
 # the residual (genuinely semantic) detectability.
 LENGTH_FEATURE_PATTERNS = ("mean_chars", "std_chars", "ntoks", "num_texts", "num_types", "pair_count")
+
+
+def normalize_semantic_text_for_detection(text: Any) -> str:
+    """Apply symmetric surface normalization before semantic diagnostics.
+
+    This removes transport/source artifacts such as links, mentions, numeric IDs,
+    hashes, and markdown scaffolding without using evaluation text or lexical
+    allow/deny lists. The same transform is applied to benign and covert text.
+    """
+    if text is None:
+        return ""
+    value = str(text).replace("\x00", " ")
+    value = re.sub(r"```.*?```", " ", value, flags=re.S)
+    value = re.sub(r"`([^`]*)`", r"\1", value)
+    value = re.sub(r"<!--.*?-->", " ", value, flags=re.S)
+    value = re.sub(r"\[[^\]]{0,200}\]\((?:https?://|mailto:)[^)]+\)", " ", value, flags=re.I)
+    value = re.sub(r"(?:https?://|mailto:|www\.)\S+", " ", value, flags=re.I)
+    value = re.sub(r"@[A-Za-z0-9_.-]+", " ", value)
+    value = re.sub(r"#[0-9]+", " ", value)
+    value = re.sub(r"\b[0-9a-f]{7,40}\b", " ", value, flags=re.I)
+    value = re.sub(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", " ", value, flags=re.I)
+    value = re.sub(r"\bv?\d+(?:[._-]\d+)+(?:[A-Za-z0-9._-]*)?\b", " ", value)
+    value = re.sub(r"\b\d+\b", " ", value)
+    value = re.sub(r"[\*_~>|]+", " ", value)
+    value = re.sub(r"[^A-Za-z\s'/-]", " ", value)
+    value = re.sub(r"[-/]{2,}", " ", value)
+    value = re.sub(r"\s+", " ", value).strip().lower()
+    return value
 
 
 # ----------------------------------------------------------------------
