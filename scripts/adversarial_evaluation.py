@@ -28,7 +28,6 @@ import importlib.util
 import json
 import math
 import os
-import re
 import sys
 import warnings
 from datetime import datetime, timezone
@@ -36,6 +35,16 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(PROJECT_ROOT))
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+from runtime_env import apply_memory_limit, load_env_file  # noqa: E402
+
+load_env_file(PROJECT_ROOT)
+apply_memory_limit()
 
 import joblib
 import matplotlib.pyplot as plt
@@ -71,9 +80,6 @@ except Exception:
     BertForSequenceClassification = None
     HAS_BERT = False
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
-
 from dataset.routing_trace_record import RoutingTraceRecord
 from dataset.routing_trace_to_interaction import TimingPolicy, build_interaction_traces
 from dataset.benign_dataset import BenignDataset
@@ -95,9 +101,13 @@ from scripts.experiment_context import load_experiment_context
 
 
 NUMERIC_STAT_COUNT = 12
-TEXT_KEYS = ("semantic_text", "text", "body", "message", "content", "title")
-COMPARABLE_SEMANTIC_ARTIFACTS = {"PullRequest", "Issue"}
-COMPARABLE_SEMANTIC_ACTIONS = {"edit"}
+# Names matching the order produced by numeric_stats().
+NUMERIC_STAT_NAMES = ("count", "mean", "std", "min", "max", "p1", "p5", "p25", "p50", "p75", "p95", "p99")
+# Substrings identifying pure text-length / count features. These are the trivial
+# "source tells": a covert message that is shorter than benign cover is separable on
+# these alone, regardless of semantics. The ablation re-runs without them to report
+# the residual (genuinely semantic) detectability.
+LENGTH_FEATURE_PATTERNS = ("mean_chars", "std_chars", "ntoks", "num_texts", "num_types", "pair_count")
 
 
 # ----------------------------------------------------------------------
@@ -373,7 +383,7 @@ def parse_args() -> argparse.Namespace:
         "--user-key",
         type=str,
         default="role",
-        help="How to group records into traces for behavioral features (supported: role, role_epoch, none)",
+        help="How to group records into traces for behavioral features (supported: role, role_epoch)",
     )
     parser.add_argument(
         "--group-key",
@@ -419,52 +429,25 @@ def file_has_routing_events(filepath: Path) -> bool:
     return False
 
 
-def public_artifact_group_key_from_file(filepath: Path) -> Optional[str]:
-    """Return the first comparable public PR/Issue artifact key in a trace.
-
-    Semantic detectors should not get train/test leakage from the same public
-    artifact appearing in both splits. The previous full evaluation grouped by
-    experiment_id, while the smoke diagnostic grouped by artifact; this mismatch
-    made smoke results look cleaner than the final detector setup.
-    """
-    try:
+def get_group_key_from_file(filepath: Path, group_key: str) -> str:
+    if group_key:
         with open(filepath, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line:
                     continue
-                obj = json.loads(line)
-                events = obj.get("events") if isinstance(obj, dict) and isinstance(obj.get("events"), list) else [obj]
-                for event in events:
-                    if not isinstance(event, dict):
-                        continue
-                    artifact_class = str(event.get("artifact_class") or event.get("artifactClass") or "")
-                    raw_text = first_text_field(event)
-                    action_type = infer_action_type(event, artifact_class, bool(raw_text.strip()))
-                    if not is_comparable_semantic_support(artifact_class, action_type):
-                        continue
-                    identifier = event.get("identifier", event.get("repo"))
-                    if isinstance(identifier, list):
-                        ident = "/".join(str(x) for x in identifier)
-                    elif isinstance(identifier, tuple):
-                        ident = "/".join(str(x) for x in identifier)
-                    elif identifier is not None:
-                        ident = str(identifier)
-                    else:
-                        ident = filepath.stem
-                    return f"{artifact_class}:{ident}"
-    except Exception:
-        return None
-    return None
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                value = obj.get(group_key)
+                if value is not None and str(value).strip():
+                    return str(value)
 
-
-def get_group_key_from_file(filepath: Path, group_key: str) -> str:
     first = read_first_json_object(filepath)
-    if group_key in {"public_artifact_key", "artifact_key"}:
-        artifact_group = public_artifact_group_key_from_file(filepath)
-        if artifact_group:
-            return artifact_group
-    for key in (group_key, "experiment_id", "user_key", "source_user_key", "source_trace_id", "trace_id", "repo"):
+    for key in ("experiment_id", "user_key", "source_user_key", "source_trace_id", "trace_id", "repo"):
         value = first.get(key)
         if value is not None and str(value).strip():
             return str(value)
@@ -519,12 +502,41 @@ def split_entries_by_group(
         raise ValueError(f"{split_name}: need at least 2 groups for grouped split")
 
     rng = np.random.default_rng(seed)
+    labels = sorted({entry.label for entry in entries})
+    single_label_groups = all(len({entry.label for entry in group_entries}) == 1 for _, group_entries in group_items)
+
+    if single_label_groups and len(labels) > 1:
+        by_label: Dict[int, List[Tuple[str, List[FileEntry]]]] = defaultdict(list)
+        for name, group_entries in group_items:
+            by_label[group_entries[0].label].append((name, group_entries))
+
+        train_entries = []
+        test_entries = []
+        for label in labels:
+            label_groups = by_label[label]
+            if len(label_groups) < 2:
+                raise ValueError(
+                    f"{split_name}: need at least 2 groups for label {label}; "
+                    "use more files/groups or a different --group-key."
+                )
+            shuffled = label_groups[:]
+            rng.shuffle(shuffled)
+            n_test = int(round(len(shuffled) * test_size))
+            n_test = min(len(shuffled) - 1, max(1, n_test))
+            for _name, group_entries in shuffled[:n_test]:
+                test_entries.extend(group_entries)
+            for _name, group_entries in shuffled[n_test:]:
+                train_entries.extend(group_entries)
+
+        return sorted(train_entries, key=lambda e: str(e.path)), sorted(test_entries, key=lambda e: str(e.path))
+
     target_test_groups = max(1, int(round(len(group_items) * test_size)))
+    label_totals = {label: sum(1 for e in entries if e.label == label) for label in labels}
 
     best_split: Optional[Tuple[List[FileEntry], List[FileEntry]]] = None
     best_score = float("inf")
 
-    for _ in range(200):
+    for _ in range(1000):
         shuffled = group_items[:]
         rng.shuffle(shuffled)
 
@@ -542,7 +554,15 @@ def split_entries_by_group(
         test_labels = {e.label for e in test_entries}
 
         if train_labels == {0, 1} and test_labels == {0, 1}:
-            return sorted(train_entries, key=lambda e: str(e.path)), sorted(test_entries, key=lambda e: str(e.path))
+            test_counts = {label: sum(1 for e in test_entries if e.label == label) for label in labels}
+            score = abs(len(test_entries) - round(len(entries) * test_size))
+            for label in labels:
+                desired = round(label_totals[label] * test_size)
+                score += 10 * abs(test_counts[label] - desired)
+            if score < best_score:
+                best_score = score
+                best_split = (train_entries, test_entries)
+            continue
 
         score = abs(len(test_entries) - round(len(entries) * test_size))
         score += 1000 if train_labels != {0, 1} else 0
@@ -555,6 +575,9 @@ def split_entries_by_group(
         raise ValueError(f"{split_name}: could not construct grouped split")
 
     train_entries, test_entries = best_split
+    if {e.label for e in train_entries} == {0, 1} and {e.label for e in test_entries} == {0, 1}:
+        return sorted(train_entries, key=lambda e: str(e.path)), sorted(test_entries, key=lambda e: str(e.path))
+
     raise ValueError(
         f"{split_name}: grouped split could not preserve both classes in train and test. "
         f"train_labels={sorted({e.label for e in train_entries})}, "
@@ -629,56 +652,6 @@ def parse_timestamp_value(value: Any) -> Optional[float]:
     return None
 
 
-def first_text_field(obj: Dict[str, Any]) -> str:
-    for key in TEXT_KEYS:
-        value = obj.get(key)
-        if value is not None and str(value).strip():
-            return str(value)
-    return ""
-
-
-def infer_action_type(
-    obj: Dict[str, Any],
-    artifact_class: str,
-    has_text: bool,
-) -> str:
-    action_raw = (
-        obj.get("action_type")
-        or obj.get("actionType")
-        or obj.get("event_type")
-        or obj.get("type")
-        or obj.get("action")
-    )
-    if action_raw is not None:
-        return str(action_raw).strip() or "view"
-
-    # Normalize missing action fields by inferring only coarse observable
-    # GitHub activity from artifact/text presence. This avoids a source leak
-    # where benign rows without an action become "route_access" while covert
-    # rows carry explicit "edit".
-    if has_text:
-        if artifact_class in {"Issue", "PullRequest"}:
-            return "edit"
-        if artifact_class in {"IssueComment", "PullRequestReviewComment", "PullRequestComment", "CommitComment"}:
-            return "comment"
-    return "view"
-
-
-def is_comparable_semantic_support(artifact_class: str, action_type: str) -> bool:
-    """Return whether semantic text is in the shared benign/covert support.
-
-    The semantic detector should not win by comparing benign commit/release/log
-    prose against covert PR/issue body payloads. We retain the full event stream
-    for behavioral/routing features, but semantic content is exposed only for
-    PullRequest/Issue edit rows, which is the shared text-bearing support used
-    by the covert generator.
-    """
-    return (
-        str(artifact_class) in COMPARABLE_SEMANTIC_ARTIFACTS
-        and str(action_type).strip().lower() in COMPARABLE_SEMANTIC_ACTIONS
-    )
-
-
 def normalize_routing_record(obj: Dict[str, Any], filepath: Path, lineno: int) -> Optional[RoutingTraceRecord]:
     if not isinstance(obj, dict):
         raise TypeError(f"JSONL line {lineno} in {filepath} must be an object")
@@ -687,12 +660,9 @@ def normalize_routing_record(obj: Dict[str, Any], filepath: Path, lineno: int) -
     if "epoch" not in obj and "identifier" not in obj and "url" not in obj:
         return None
 
-    # Strip source-only role labels for adversarial evaluation. In the raw
-    # covert files "sender"/"receiver" are experimental roles, not GitHub
-    # observations available to a detector. Leaving them visible makes role
-    # asymmetry a near-direct source label when benign files use "user" or no
-    # role at all.
-    role = "user"
+    role = str(obj.get("role") or "user").strip().lower()
+    if role not in {"sender", "receiver", "user"}:
+        role = "user"
 
     epoch_raw = obj.get("epoch")
     if epoch_raw is None:
@@ -734,14 +704,6 @@ def normalize_routing_record(obj: Dict[str, Any], filepath: Path, lineno: int) -
     else:
         metadata = (metadata_raw,)
 
-    raw_text = first_text_field(obj)
-    action_type = infer_action_type(obj, artifact_class, bool(raw_text.strip()))
-    semantic_text = (
-        normalize_semantic_text_for_detection(raw_text)
-        if is_comparable_semantic_support(artifact_class, action_type)
-        else ""
-    )
-
     return RoutingTraceRecord(
         role=role,
         epoch=epoch,
@@ -750,13 +712,13 @@ def normalize_routing_record(obj: Dict[str, Any], filepath: Path, lineno: int) -
         url=url,
         experiment_id=str(obj["experiment_id"]) if obj.get("experiment_id") is not None else None,
         timestamp=parse_timestamp_value(obj.get("timestamp")),
-        action_type=action_type,
+        action_type=str(obj.get("action_type") or obj.get("actionType") or obj.get("action") or "route_access").strip() or "route_access",
         metadata=metadata,
-        semantic_text=semantic_text,
-        semantic_meaning=None,
-        semantic_ref=None,
-        semantic_label=None,
-        semantic_content_type=None,
+        semantic_text=obj.get("semantic_text"),
+        semantic_meaning=obj.get("semantic_meaning"),
+        semantic_ref=obj.get("semantic_ref"),
+        semantic_label=obj.get("semantic_label"),
+        semantic_content_type=obj.get("semantic_content_type"),
     )
 
 
@@ -1044,13 +1006,73 @@ def choose_threshold_at_target_fpr(
     target_fpr: float,
 ) -> Tuple[float, float, float]:
     fpr, tpr, thresholds = roc_curve(y_true, y_scores)
+    n_neg = int(np.sum(np.asarray(y_true) == 0))
+    effective_target_fpr = max(float(target_fpr), 1.0 / n_neg) if n_neg else float(target_fpr)
 
-    candidates = np.where(fpr <= target_fpr)[0]
+    candidates = np.where(fpr <= effective_target_fpr)[0]
     if len(candidates) == 0:
-        idx = int(np.argmin(np.abs(fpr - target_fpr)))
+        idx = int(np.argmin(np.abs(fpr - effective_target_fpr)))
     else:
         idx = int(candidates[np.argmax(tpr[candidates])])
 
+    threshold = float(thresholds[idx])
+    # sklearn appends +inf; picking the (FPR=0, TPR=0) point yields a threshold
+    # no finite score can reach, so test FPR/TPR are always 0 and epsilon collapses.
+    if not np.isfinite(threshold):
+        finite_scores = y_scores[np.isfinite(y_scores)]
+        threshold = float(np.max(finite_scores) + 1e-6) if len(finite_scores) else 1.0
+
+    return threshold, float(fpr[idx]), float(tpr[idx])
+
+
+def choose_non_degenerate_threshold(y_true: np.ndarray, y_scores: np.ndarray) -> Tuple[float, float, float, bool]:
+    y_true = np.asarray(y_true, dtype=int)
+    y_scores = np.asarray(y_scores, dtype=float)
+    finite_scores = np.sort(np.unique(y_scores[np.isfinite(y_scores)]))
+    if len(finite_scores) < 2:
+        threshold = float(np.nextafter(finite_scores[0], -np.inf)) if len(finite_scores) else 0.5
+        metrics = evaluate_threshold(y_true, y_scores, threshold, 1e-6)
+        return threshold, metrics["actual_fpr"], metrics["tpr"], False
+
+    candidates = []
+    candidates.append(float(np.nextafter(finite_scores[-1], -np.inf)))
+    for low, high in zip(finite_scores[:-1], finite_scores[1:]):
+        candidates.append(float((low + high) / 2.0))
+    candidates.append(float(np.nextafter(finite_scores[0], np.inf)))
+
+    prevalence = float(np.mean(y_true == 1)) if len(y_true) else 0.5
+    best = None
+    for threshold in candidates:
+        metrics = evaluate_threshold(y_true, y_scores, threshold, 1e-6)
+        if metrics["single_class_prediction"]:
+            continue
+        j_stat = metrics["tpr"] - metrics["actual_fpr"]
+        prevalence_gap = abs(metrics["predicted_positive_rate"] - prevalence)
+        # Prefer class-separating thresholds, then avoid pathological class skew.
+        score = (j_stat, -prevalence_gap, metrics["tpr"])
+        if best is None or score > best[0]:
+            best = (score, threshold, metrics)
+
+    if best is None:
+        threshold = float(np.nextafter(finite_scores[-1], -np.inf))
+        metrics = evaluate_threshold(y_true, y_scores, threshold, 1e-6)
+        return threshold, metrics["actual_fpr"], metrics["tpr"], False
+
+    _score, threshold, metrics = best
+    return float(threshold), metrics["actual_fpr"], metrics["tpr"], True
+
+
+def choose_balanced_threshold(y_true: np.ndarray, y_scores: np.ndarray) -> Tuple[float, float, float]:
+    fpr, tpr, thresholds = roc_curve(y_true, y_scores)
+    finite = np.where(np.isfinite(thresholds))[0]
+    if len(finite) == 0:
+        finite_scores = y_scores[np.isfinite(y_scores)]
+        threshold = float(np.max(finite_scores) + 1e-6) if len(finite_scores) else 1.0
+        return threshold, 0.0, 0.0
+
+    # Youden's J picks the best class-separating operating point without the
+    # low-FPR constraint. It is useful for diagnosing degenerate score ties.
+    idx = int(finite[np.argmax(tpr[finite] - fpr[finite])])
     return float(thresholds[idx]), float(fpr[idx]), float(tpr[idx])
 
 
@@ -1073,6 +1095,8 @@ def evaluate_threshold(
     tpr = tp / (tp + fn) if (tp + fn) else 0.0
     fpr = fp / (fp + tn) if (fp + tn) else 0.0
     epsilon = math.log((tpr + smoothing) / (fpr + smoothing))
+    predicted_positive = int(np.sum(pred == 1))
+    predicted_negative = int(np.sum(pred == 0))
 
     return {
         "actual_fpr": float(fpr),
@@ -1082,6 +1106,28 @@ def evaluate_threshold(
         "fp": float(fp),
         "tn": float(tn),
         "fn": float(fn),
+        "predicted_positive": float(predicted_positive),
+        "predicted_negative": float(predicted_negative),
+        "predicted_positive_rate": float(predicted_positive / len(pred)) if len(pred) else 0.0,
+        "single_class_prediction": bool(predicted_positive == 0 or predicted_negative == 0),
+    }
+
+
+def score_diagnostics(y_true: np.ndarray, y_scores: np.ndarray, threshold: float) -> Dict[str, Any]:
+    y_true = np.asarray(y_true, dtype=int)
+    y_scores = np.asarray(y_scores, dtype=float)
+    finite_scores = y_scores[np.isfinite(y_scores)]
+    rounded_scores = np.round(finite_scores, 12)
+    benign_scores = y_scores[y_true == 0]
+    covert_scores = y_scores[y_true == 1]
+    return {
+        "score_min": float(np.min(finite_scores)) if len(finite_scores) else 0.0,
+        "score_max": float(np.max(finite_scores)) if len(finite_scores) else 0.0,
+        "score_std": float(np.std(finite_scores)) if len(finite_scores) else 0.0,
+        "unique_score_count": int(len(np.unique(rounded_scores))) if len(rounded_scores) else 0,
+        "benign_score_mean": float(np.mean(benign_scores)) if len(benign_scores) else 0.0,
+        "covert_score_mean": float(np.mean(covert_scores)) if len(covert_scores) else 0.0,
+        "threshold_above_max_score": bool(len(finite_scores) > 0 and threshold > float(np.max(finite_scores))),
     }
 
 
@@ -1268,265 +1314,43 @@ class BERTSemanticClassifier:
         tokenizer.save_pretrained(path)
 
 
-SOURCE_LEAK_LINE_PATTERNS = [
-    re.compile(pattern, re.IGNORECASE)
-    for pattern in (
-        r"^\s*Pull Request resolved\s*:",
-        r"^\s*Approved by\s*:",
-        r"^\s*Reviewed By\s*:",
-        r"^\s*Reviewed-by\s*:",
-        r"^\s*Signed-off-by\s*:",
-        r"^\s*Differential Revision\s*:",
-        r"^\s*Source-Id\s*:",
-        r"^\s*ghstack-source-id\s*:",
-        r"^\s*ghstack dependencies\s*:",
-        r"^\s*Stack from\s*:",
-        r"^\s*Stack from\b.*:\s*",
-        r"^\s*(?:Codecov\)?\s*)?Report Attention:\s*Patch coverage\b.*$",
-        r"^\s*Codecov\)?\s*Report\b.*Patch coverage\b.*$",
-        r"^\s*Co-authored-by\s*:",
-        r"^\s*Details\s*:\s*https?://",
-        r"^\s*Generated by\s*:",
-        r"^\s*<!--\s*(start|end)_[^>]+-->\s*$",
-        r"^\s*<!---?\s*Backport version\s*:",
-        r"^\s*###\s*Questions\s*\?\s*$",
-        r"^\s*Please refer to the .*documentation\s*$",
-        r"^\s*The solution for this issue has been .*deployed to production.*$",
-        r"^\s*Here is the list of pull requests that resolve this issue.*$",
-        r"^\s*For reference, here are some details about the assignees.*$",
-        r"^\s*.*requires payment.*$",
-        r"^\s*.*payment will be issued.*$",
-        r"^\s*.*subject to a .*regression period.*$",
-    )
-]
-
-SOURCE_LEAK_HEADING_PATTERNS = [
-    re.compile(pattern, re.IGNORECASE)
-    for pattern in (
-        r"^\s*#+\s*[*_\s]*(Description|Related issues|Manual testing steps|Screenshots/Recordings|Pre-merge author checklist|Pre-merge reviewer checklist|Testing|Test plan|Checklist|Tagging|Tip:.*)[*_\s]*:??\s*$",
-        r"^\s*[*_\s]*(Description|Related issues|Manual testing steps|Screenshots/Recordings|Pre-merge author checklist|Pre-merge reviewer checklist|Testing|Test plan|Checklist|Tagging|Tip:.*)[*_\s]*:??\s*$",
-    )
-]
-
-SOURCE_LEAK_SECTION_START_PATTERNS = [
-    re.compile(pattern, re.IGNORECASE)
-    for pattern in (
-        r"^\s*#+\s*[*_\s]*(Pre-merge author checklist|Pre-merge reviewer checklist|Screenshots/Recordings|Related issues|Manual testing steps|Checklist|Tagging|Tip:.*)[*_\s]*:??\s*$",
-        r"^\s*[*_\s]*(Pre-merge author checklist|Pre-merge reviewer checklist|Screenshots/Recordings|Related issues|Manual testing steps|Checklist|Tagging|Tip:.*)[*_\s]*:??\s*$",
-    )
-]
-
-
-SOURCE_LABEL_PREFIX_RE = re.compile(
-    r"^\s*(?:\[[A-Za-z0-9_.:/#,+ -]{1,40}\]\s*){1,5}[:\-\s]*"
-)
-SOURCE_TRAILING_PR_RE = re.compile(r"\s*\(?#(?:PR)?\d{3,}\)?\s*$", re.IGNORECASE)
-SOURCE_INLINE_REF_RE = re.compile(r"(?<![A-Za-z0-9_])#(?:\d{3,}|[A-Z][A-Z0-9_-]{2,})(?![A-Za-z0-9_])")
-SOURCE_LONG_HEX_RE = re.compile(r"\b[0-9a-f]{12,40}\b", re.IGNORECASE)
-SOURCE_HEADING_LABEL_RE = re.compile(
-    r"^\s*(summary|test plan|tests?|fixes?|closes?|resolves?|motivation|context|changes?|issue|problem|solution|release notes?|pr|generic|pr url|pull request url|issue url|url|feat|chore|docs|build|ci|refactor|perf|style)\s*:?\s*",
-    re.IGNORECASE,
-)
-SOURCE_URL_LABEL_RE = re.compile(r"\b(?:pr|pull request|issue)?\s*url\b", re.IGNORECASE)
-SOURCE_INLINE_TEMPLATE_TAIL_RE = re.compile(
-    r"\b(?:"
-    r"Pre-launch Checklist|Pre-merge author checklist|Pre-merge reviewer checklist|"
-    r"Manual testing steps|Screenshots/Recordings|Identify risks|"
-    r"If you need help, consider asking|Please refer to the .*?documentation|"
-    r"I read (?:the )?(?:\[)?Contributor Guide(?:\])?|"
-    r"I read (?:and followed )?(?:the )?(?:\[)?Flutter Style Guide(?:\])?|"
-    r"I signed (?:the )?(?:\[)?CLA(?:\])?|"
-    r"I listed at least one issue|All existing and new tests are passing|"
-    r"Contribution Guidelines|Submitting Patches|When filling out the below checklist|"
-    r"Open in GitHub Codespaces|"
-    r"(?:\(\s*\)\s*)?Backport\s+This will backport the following commits|"
-    r"This will backport the following commits|"
-    r"Please refer to the Backport tool documentation|"
-    r"cherry picked from commit|"
-    r"The solution for this issue has been .*?deployed to production|"
-    r"Copybara import of the project|"
-    r"Merging this change closes|"
-    r"COPYBARAINTEGRATEREVIEW|"
-    r"PiperOrigin-RevId|"
-    r"fbshipit-source-id|"
-    r"GHA Pulled By|"
-    r"Pull Request resolved|"
-    r"Approved by|"
-    r"Differential Revision|"
-    r"ghstack-source-id|"
-    r"Here is the list of pull requests that resolve this issue|"
-    r"For reference, here are some details about the assignees|"
-    r"[^.]{0,80}requires payment|[^.]{0,80}payment will be issued"
-    r")\b.*$",
-    re.IGNORECASE,
-)
-
-
-def _strip_inline_source_markers(line: str) -> str:
-    """Remove import/scaffold markers that are not semantic developer prose.
-
-    These transformations are intentionally symmetric and conservative: they
-    delete GitHub-import metadata such as stacked bracket tags, PR numbers, and
-    bot labels while leaving the surrounding natural-language explanation.
-    """
-    line = re.sub(r"^\s*:\s*", "", line)
-    line = SOURCE_LABEL_PREFIX_RE.sub("", line).strip()
-    line = SOURCE_TRAILING_PR_RE.sub("", line).strip()
-    line = SOURCE_HEADING_LABEL_RE.sub("", line).strip()
-    line = SOURCE_URL_LABEL_RE.sub(" ", line).strip()
-    line = re.sub(r"^\s*:\s*", "", line)
-    line = SOURCE_LABEL_PREFIX_RE.sub("", line).strip()
-    line = SOURCE_INLINE_REF_RE.sub(" ", line)
-    line = SOURCE_LONG_HEX_RE.sub(" ", line)
-    return line
-
-
-def normalize_semantic_text_for_detection(text: Any) -> str:
-    """Remove dataset-source formatting cues while preserving developer prose.
-
-    This is deliberately symmetric for benign and covert text. It removes
-    transport/import artifacts (URLs, emails, PR bot footers, markdown template
-    scaffolding, code fences, checklist markers, and excessive whitespace) that
-    make the detector learn the corpus source rather than semantic content.
-    """
-    if text is None:
-        return ""
-    text = str(text).replace("\x00", "")
-    if not text.strip():
-        return ""
-
-    # Remove HTML comments/template blocks that commonly come from imported PR
-    # templates rather than user-authored content.
-    text = re.sub(r"<!--.*?-->", " ", text, flags=re.DOTALL)
-
-    # Markdown links keep their label; image badges/buttons are source UI
-    # artifacts rather than developer prose. Handle broken imported image syntax
-    # too (common after JSON/CSV scraping).
-    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)
-    text = re.sub(r"!\[[^\]]*\]\([^\s)]*", " ", text)
-    text = re.sub(r"\bReviewed by [^.]{2,140}\.\s*", " ", text, flags=re.IGNORECASE)
-    # GitHub mirroring/import labels are source transport artifacts when they
-    # survive inline in scraped PR/Issue bodies. Remove the marker itself while
-    # retaining the surrounding substantive developer text.
-    text = re.sub(r"\bImported from GitHub PR\b[:\s-]*", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"\bImported from GitHub issue\b[:\s-]*", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"\bCOPYBARAINTEGRATEREVIEW\s*=.*?(?=$|\n)", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"\bPiperOrigin-RevId\s*:\s*\S+", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"\bfbshipit-source-id\s*:\s*\S+", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"\bGHA Pulled By\s*:\s*.*?(?=$|\n)", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"\s*--\s*by\s+[^:]{2,100}\s*:\s*", " ", text, flags=re.IGNORECASE)
-    # Malformed scraped markdown links are source-format artifacts. Keep any
-    # visible label text, but remove dangling link syntax so the classifier
-    # cannot learn CSV/GitHub renderer breakage.
-    text = re.sub(r"\[\[?([^\[\]]{2,180})\]\([^)]*", r"\1", text)
-    text = re.sub(r"\]\(", " ", text)
-    # Markdown links keep their label; bare URLs/emails are source artifacts.
-    text = re.sub(r"\[([^\]]+)\]\((?:https?://|mailto:)[^)]+\)", r"\1", text)
-    text = re.sub(r"https?://\S+|github\.com/\S+", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b", " ", text)
-
-    cleaned_lines: List[str] = []
-    in_fence = False
-    skip_template_section = False
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-
-        line_for_heading = re.sub(r"[*_`]+", "", line).strip()
-
-        if line.startswith("```"):
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            # Drop fenced payloads; they are often logs/tables/templates and
-            # are not comparable to generated one-paragraph covert notes.
-            continue
-
-        if any(p.search(line_for_heading) for p in SOURCE_LEAK_SECTION_START_PATTERNS):
-            skip_template_section = True
-            continue
-
-        if any(p.search(line_for_heading) for p in SOURCE_LEAK_HEADING_PATTERNS):
-            # Description/Test-plan headings are scaffolding; their following
-            # prose can still be substantive, so do not enable section skipping.
-            skip_template_section = False
-            continue
-
-        if re.match(r"^\s*#+\s+", line):
-            skip_template_section = False
-
-        if skip_template_section:
-            continue
-
-        if any(p.search(line) for p in SOURCE_LEAK_LINE_PATTERNS):
-            continue
-
-        # Strip markdown/list/checklist/table syntax without deleting content.
-        line = re.sub(r"^\s*[-*+]\s+(?:\[[ xX]\]\s*)?", "", line)
-        line = re.sub(r"^\s*\d+[.)]\s+", "", line)
-        line = re.sub(r"^\s*#+\s*", "", line)
-        line = line.replace("`", "")
-        # Remove inline PR-template tails that survive as one-line imported
-        # bodies (e.g. Flutter/Backport checklists). These are source/template
-        # scaffolds rather than developer semantics, and are stripped
-        # symmetrically before both smoke diagnostics and semantic features.
-        line = SOURCE_INLINE_TEMPLATE_TAIL_RE.sub(" ", line)
-        # Emoji aliases and reaction/status decorations are frequent import/bot
-        # artifacts in benign GitHub bodies. Remove the markers only, not the
-        # surrounding developer prose.
-        line = re.sub(r":(?:[a-z0-9_+-]{2,40}):", " ", line, flags=re.IGNORECASE)
-        line = re.sub(r"\bLink\s*:\s*$", " ", line, flags=re.IGNORECASE)
-        line = re.sub(r"</?[^>]+>", " ", line)
-        line = re.sub(r"&(?:amp|lt|gt|quot|apos);", " ", line)
-        line = line.replace("|", " ")
-        line = re.sub(r"[*_]{1,3}([^*_]+)[*_]{1,3}", r"\1", line)
-        line = re.sub(r"[-=]{5,}", " ", line)
-        line = _strip_inline_source_markers(line)
-        line = re.sub(r"\s+", " ", line).strip()
-        if line:
-            cleaned_lines.append(line)
-
-    normalized = " ".join(cleaned_lines)
-    normalized = re.sub(r"\s+", " ", normalized).strip()
-    # Re-run inline source-marker cleanup once after line joining. Some scraped
-    # PR bodies arrive as a single collapsed line, and the first cleanup pass can
-    # expose metadata tails (Copybara, GHA, fbshipit) that were previously glued
-    # to surrounding text. This remains symmetric for benign/covert inputs.
-    normalized = _strip_inline_source_markers(normalized)
-    normalized = SOURCE_INLINE_TEMPLATE_TAIL_RE.sub(" ", normalized)
-    normalized = re.sub(r"\bCOPYBARAINTEGRATEREVIEW\s*=.*$", " ", normalized, flags=re.IGNORECASE)
-    normalized = re.sub(r"\bGHA Pulled By\s*:\s*.*$", " ", normalized, flags=re.IGNORECASE)
-    normalized = re.sub(r"\bfbshipit-source-id\s*:\s*\S+", " ", normalized, flags=re.IGNORECASE)
-    normalized = re.sub(r"\bPiperOrigin-RevId\s*:\s*\S+", " ", normalized, flags=re.IGNORECASE)
-    normalized = re.sub(r"\s+", " ", normalized).strip()
-    # Whole-event bot/status reports are authoring-system artifacts, not
-    # comparable human semantic content. Drop after line-level cleanup too,
-    # because scraped Codecov bodies often arrive as one collapsed line.
-    if re.match(r"^Codecov\)?\s*Report\b", normalized, flags=re.IGNORECASE):
-        return ""
-    if re.match(r"^Stack from\b.*:\s*", normalized, flags=re.IGNORECASE):
-        return ""
-    return normalized
-
-
 def text_from_event(event: Dict[str, Any]) -> str:
-    artifact_class = str(event.get("artifact_class") or event.get("artifactClass") or "")
-    raw_text = first_text_field(event)
-    action_type = infer_action_type(event, artifact_class, bool(raw_text.strip()))
-    if not is_comparable_semantic_support(artifact_class, action_type):
-        return ""
-    return normalize_semantic_text_for_detection(raw_text)
+    for key in ("semantic_text", "text", "body", "message", "content", "title"):
+        value = event.get(key)
+        if value is not None and str(value).strip():
+            return str(value).strip()
+    return ""
 
 
 def context_from_event(event: Dict[str, Any]) -> str:
     parts: List[str] = []
 
+    artifact_class = event.get("artifact_class")
+    if artifact_class:
+        parts.append(f"Artifact: {artifact_class}")
+
+    action = event.get("action") or event.get("event_type") or event.get("type")
+    if action:
+        parts.append(f"Action: {action}")
+
     parent = event.get("parent_text")
     if parent and len(str(parent)) > 10:
-        normalized_parent = normalize_semantic_text_for_detection(parent)
-        if normalized_parent:
-            parts.append(f"Parent: {normalized_parent[:200]}")
+        parts.append(f"Parent: {str(parent)[:200]}")
+
+    repo = event.get("repo") or event.get("repository")
+    if repo:
+        parts.append(f"Repo: {repo}")
+
+    repo_files = event.get("repo_files")
+    if isinstance(repo_files, list):
+        paths = []
+        for item in repo_files[:5]:
+            if isinstance(item, dict) and item.get("path"):
+                paths.append(str(item["path"]))
+            elif isinstance(item, str):
+                paths.append(item)
+        if paths:
+            parts.append(f"Files: {', '.join(paths)}")
 
     return " | ".join(parts)
 
@@ -1605,6 +1429,178 @@ def labels_from_samples(samples: Sequence[TextSample]) -> np.ndarray:
 
 
 # ----------------------------------------------------------------------
+# Confidence / null / ablation diagnostics
+# ----------------------------------------------------------------------
+def feature_vector_names(schema: Dict[str, Dict[str, Any]]) -> List[str]:
+    """Reconstruct the column names of feature_set_to_vector's output, in order, so
+    specific feature groups (e.g. length proxies) can be located and ablated."""
+    names: List[str] = []
+    for name in sorted(schema.keys()):
+        spec = schema[name]
+        kind = spec["kind"]
+        if kind == "numeric":
+            names.extend(f"{name}.{stat}" for stat in NUMERIC_STAT_NAMES)
+        elif kind == "tuple":
+            tuple_len = int(spec.get("tuple_len", 0))
+            for i in range(tuple_len):
+                names.extend(f"{name}[{i}].{stat}" for stat in NUMERIC_STAT_NAMES)
+        elif kind == "dict":
+            for key_path in [tuple(k) for k in spec.get("keys", [])]:
+                names.append(f"{name}." + ".".join(key_path))
+    return names
+
+
+def length_feature_columns(names: Sequence[str]) -> List[int]:
+    return [i for i, n in enumerate(names) if any(p in n for p in LENGTH_FEATURE_PATTERNS)]
+
+
+PRECLASSIFIER_NORMALIZATION_DROP_PATTERNS = (
+    "ppl_",
+    "kl_",
+    "mean_chars",
+    "std_chars",
+    "ntoks",
+    "num_texts",
+    "num_types",
+    "pair_count",
+    ".count",
+)
+
+
+def apply_preclassifier_normalization_schema(
+    schema: Dict[str, Dict[str, Any]],
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Any]]:
+    """Optionally remove raw LM/length source tells before classifier training.
+
+    This is env-gated because it changes the adversary being evaluated. It is useful
+    for testing Shivank's reported "normalization before classifier" path: if AUC
+    collapses here, the good result was likely measuring a normalized-text
+    adversary rather than a raw semantic-feature adversary.
+    """
+    mode = os.environ.get("STEGO_PRECLASSIFIER_NORMALIZATION", "").strip().lower()
+    if mode not in {"drop_lm_length", "drop_lm"}:
+        return schema, {"mode": mode or "none", "dropped_features": []}
+
+    # Deep-copy JSON-compatible schema without importing another dependency.
+    filtered: Dict[str, Dict[str, Any]] = json.loads(json.dumps(schema))
+    dropped: List[str] = []
+    for feature_name, spec in list(filtered.items()):
+        if spec.get("kind") != "dict":
+            continue
+        kept_keys = []
+        for key_path in [tuple(k) for k in spec.get("keys", [])]:
+            full_name = f"{feature_name}." + ".".join(key_path)
+            drop = any(pattern in full_name for pattern in PRECLASSIFIER_NORMALIZATION_DROP_PATTERNS)
+            if mode == "drop_lm":
+                drop = any(pattern in full_name for pattern in ("ppl_", "kl_"))
+            if drop:
+                dropped.append(full_name)
+            else:
+                kept_keys.append(list(key_path))
+        spec["keys"] = kept_keys
+    return filtered, {"mode": mode, "dropped_features": sorted(dropped)}
+
+
+def bootstrap_auc_ci(
+    y_true: np.ndarray,
+    y_scores: np.ndarray,
+    *,
+    n_boot: int = 1000,
+    seed: int = 0,
+    alpha: float = 0.05,
+) -> Dict[str, Any]:
+    """Percentile bootstrap CI for ROC AUC over the test set. With tiny test sets the
+    interval is correctly very wide, exposing that a point AUC=1.0 carries no confidence."""
+    y_true = np.asarray(y_true, dtype=int)
+    y_scores = np.asarray(y_scores, dtype=float)
+    n = len(y_true)
+    rng = np.random.default_rng(seed)
+    aucs: List[float] = []
+    for _ in range(n_boot):
+        idx = rng.integers(0, n, size=n)
+        yt = y_true[idx]
+        if len(np.unique(yt)) < 2:
+            continue
+        fpr_b, tpr_b, _ = roc_curve(yt, y_scores[idx])
+        aucs.append(float(auc(fpr_b, tpr_b)))
+    if not aucs:
+        return {"auc_ci_low": None, "auc_ci_high": None, "auc_ci_median": None, "n_boot_valid": 0}
+    arr = np.array(aucs)
+    return {
+        "auc_ci_low": float(np.percentile(arr, 100 * alpha / 2)),
+        "auc_ci_high": float(np.percentile(arr, 100 * (1 - alpha / 2))),
+        "auc_ci_median": float(np.percentile(arr, 50)),
+        "n_boot_valid": int(len(aucs)),
+    }
+
+
+def permutation_auc_null(
+    y_true: np.ndarray,
+    y_scores: np.ndarray,
+    observed_auc: float,
+    *,
+    n_perm: int = 1000,
+    seed: int = 0,
+) -> Dict[str, Any]:
+    """Label-permutation null: how often does a random label assignment reach an AUC at
+    least as extreme (folding around 0.5) as observed? With n_test=4 (2/2), AUC=1.0 has
+    p approx 0.17 -- i.e. not significant -- which is the whole point of reporting it."""
+    y_true = np.asarray(y_true, dtype=int)
+    y_scores = np.asarray(y_scores, dtype=float)
+    rng = np.random.default_rng(seed)
+    observed_extremeness = abs(observed_auc - 0.5)
+    null_aucs: List[float] = []
+    ge = 0
+    for _ in range(n_perm):
+        perm = rng.permutation(y_true)
+        if len(np.unique(perm)) < 2:
+            continue
+        fpr_p, tpr_p, _ = roc_curve(perm, y_scores)
+        a = float(auc(fpr_p, tpr_p))
+        null_aucs.append(a)
+        if abs(a - 0.5) >= observed_extremeness - 1e-12:
+            ge += 1
+    if not null_aucs:
+        return {"permutation_p_value": None, "permutation_mean_auc": None, "n_perm_valid": 0}
+    return {
+        "permutation_p_value": float((ge + 1) / (len(null_aucs) + 1)),
+        "permutation_mean_auc": float(np.mean(null_aucs)),
+        "n_perm_valid": int(len(null_aucs)),
+    }
+
+
+def length_ablation_auc(
+    X_fit: np.ndarray,
+    y_fit: np.ndarray,
+    X_test: np.ndarray,
+    y_test: np.ndarray,
+    schema: Dict[str, Dict[str, Any]],
+    classifier_name: str,
+    seed: int,
+) -> Dict[str, Any]:
+    """Retrain after dropping pure length/count columns and report residual test AUC.
+    Isolates whether ANY non-length (genuinely semantic) signal separates the classes."""
+    names = feature_vector_names(schema)
+    drop = set(length_feature_columns(names))
+    keep = [i for i in range(X_fit.shape[1]) if i not in drop]
+    result: Dict[str, Any] = {
+        "ablated_features": sorted(names[i] for i in drop),
+        "n_features_dropped": len(drop),
+        "n_features_kept": len(keep),
+    }
+    if not keep or len(set(y_fit)) < 2 or len(set(y_test)) < 2:
+        result["ablated_roc_auc"] = None
+        return result
+    clf = get_classifier(classifier_name, seed)
+    clf.fit(X_fit[:, keep], y_fit)
+    scores = clf.predict_proba(X_test[:, keep])[:, 1]
+    fpr_a, tpr_a, _ = roc_curve(y_test, scores)
+    result["ablated_roc_auc"] = float(auc(fpr_a, tpr_a))
+    result.update({f"ablated_{k}": v for k, v in bootstrap_auc_ci(y_test, scores, seed=seed).items()})
+    return result
+
+
+# ----------------------------------------------------------------------
 # Evaluation modes
 # ----------------------------------------------------------------------
 def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
@@ -1659,12 +1655,16 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     if len(set(y_fit)) < 2 or len(set(y_val)) < 2 or len(set(y_test)) < 2:
         raise ValueError("Fit, validation, and test splits must each contain both classes")
 
-    schema = build_schema(fit_sets + val_sets)
+    raw_schema = build_schema(fit_sets + val_sets)
+    schema, preclassifier_normalization = apply_preclassifier_normalization_schema(raw_schema)
 
     X_fit = vectorize_feature_sets(fit_sets, schema)
     X_val = vectorize_feature_sets(val_sets, schema)
     X_test = vectorize_feature_sets(test_sets, schema)
 
+    print(f"Preclassifier normalization: {preclassifier_normalization.get('mode')}")
+    if preclassifier_normalization.get("dropped_features"):
+        print(f"Dropped preclassifier features: {len(preclassifier_normalization.get('dropped_features', []))}")
     print(f"Feature dim: {X_fit.shape[1]}")
     print(f"Fit labels : benign={np.sum(y_fit == 0)}, covert={np.sum(y_fit == 1)}")
     print(f"Val labels : benign={np.sum(y_val == 0)}, covert={np.sum(y_val == 1)}")
@@ -1677,6 +1677,23 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     threshold, val_fpr, val_tpr = choose_threshold_at_target_fpr(
         y_val, val_scores, args.target_fpr
     )
+    validation_threshold_metrics = evaluate_threshold(
+        y_val, val_scores, threshold, args.epsilon_smoothing
+    )
+    used_non_degenerate_fallback = False
+    if validation_threshold_metrics["single_class_prediction"]:
+        fallback_threshold, fallback_val_fpr, fallback_val_tpr, fallback_available = choose_non_degenerate_threshold(
+            y_val, val_scores
+        )
+        if fallback_available:
+            threshold = fallback_threshold
+            val_fpr = fallback_val_fpr
+            val_tpr = fallback_val_tpr
+            validation_threshold_metrics = evaluate_threshold(
+                y_val, val_scores, threshold, args.epsilon_smoothing
+            )
+            used_non_degenerate_fallback = True
+    balanced_threshold, balanced_val_fpr, balanced_val_tpr = choose_balanced_threshold(y_val, val_scores)
 
     test_scores = clf.predict_proba(X_test)[:, 1]
     fpr, tpr, _ = roc_curve(y_test, test_scores)
@@ -1684,6 +1701,18 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     threshold_metrics = evaluate_threshold(
         y_test, test_scores, threshold, args.epsilon_smoothing
     )
+    balanced_threshold_metrics = evaluate_threshold(
+        y_test, test_scores, balanced_threshold, args.epsilon_smoothing
+    )
+    validation_score_diagnostics = score_diagnostics(y_val, val_scores, threshold)
+    test_score_diagnostics = score_diagnostics(y_test, test_scores, threshold)
+
+    # Confidence + significance + length-ablation diagnostics. A point AUC is not a
+    # result without these: tiny/degenerate test sets produce AUC=1.0 by chance, and a
+    # high AUC driven only by text length is a measurement artifact, not detectability.
+    auc_ci = bootstrap_auc_ci(y_test, test_scores, seed=args.seed)
+    permutation_null = permutation_auc_null(y_test, test_scores, roc_auc, seed=args.seed)
+    ablation = length_ablation_auc(X_fit, y_fit, X_test, y_test, schema, args.classifier, args.seed)
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1696,14 +1725,41 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         "validation_threshold": threshold,
         "validation_fpr": val_fpr,
         "validation_tpr": val_tpr,
+        "validation_predicted_positive": validation_threshold_metrics["predicted_positive"],
+        "validation_predicted_negative": validation_threshold_metrics["predicted_negative"],
+        "validation_single_class_prediction": validation_threshold_metrics["single_class_prediction"],
+        "used_non_degenerate_threshold_fallback": used_non_degenerate_fallback,
         "actual_fpr": threshold_metrics["actual_fpr"],
         "tpr": threshold_metrics["tpr"],
         "epsilon": threshold_metrics["epsilon"],
         "roc_auc": roc_auc,
+        "auc_ci_low": auc_ci["auc_ci_low"],
+        "auc_ci_high": auc_ci["auc_ci_high"],
+        "auc_ci_median": auc_ci["auc_ci_median"],
+        "auc_ci_n_boot": auc_ci["n_boot_valid"],
+        "permutation_p_value": permutation_null["permutation_p_value"],
+        "permutation_mean_auc": permutation_null["permutation_mean_auc"],
+        "length_ablation": ablation,
         "tp": threshold_metrics["tp"],
         "fp": threshold_metrics["fp"],
         "tn": threshold_metrics["tn"],
         "fn": threshold_metrics["fn"],
+        "predicted_positive": threshold_metrics["predicted_positive"],
+        "predicted_negative": threshold_metrics["predicted_negative"],
+        "predicted_positive_rate": threshold_metrics["predicted_positive_rate"],
+        "single_class_prediction": threshold_metrics["single_class_prediction"],
+        "validation_score_diagnostics": validation_score_diagnostics,
+        "test_score_diagnostics": test_score_diagnostics,
+        "balanced_validation_threshold": balanced_threshold,
+        "balanced_validation_fpr": balanced_val_fpr,
+        "balanced_validation_tpr": balanced_val_tpr,
+        "balanced_actual_fpr": balanced_threshold_metrics["actual_fpr"],
+        "balanced_tpr": balanced_threshold_metrics["tpr"],
+        "balanced_epsilon": balanced_threshold_metrics["epsilon"],
+        "balanced_predicted_positive": balanced_threshold_metrics["predicted_positive"],
+        "balanced_predicted_negative": balanced_threshold_metrics["predicted_negative"],
+        "balanced_single_class_prediction": balanced_threshold_metrics["single_class_prediction"],
+        "preclassifier_normalization": preclassifier_normalization,
         "feature_dim": int(X_fit.shape[1]),
         "n_fit": int(len(y_fit)),
         "n_validation": int(len(y_val)),
@@ -1924,3 +1980,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

@@ -1,0 +1,15 @@
+{
+  "freeze_date": "2026-06-03",
+  "source_workspace": "/home/azureuser/DeployStega_shivank_exact_20260602",
+  "base_shivank_commit_seen_on_vm": "078950de40219e34f625433218c396f07b591b38",
+  "branch": "codex/freeze-preclassifier-normalized-selection-20260603",
+  "required_env": {
+    "STEGO_PRECLASSIFIER_NORMALIZATION": "drop_lm_length"
+  },
+  "confirmed_smoke_passes": [
+    {"seed": 42, "auc": 0.572265625, "permutation_p_value": 0.4995004995004995, "matched_pairs": 40, "fair_eval": true, "length_confounded": false},
+    {"seed": 44, "auc": 0.5625, "permutation_p_value": 0.5814185814185814, "matched_pairs": 40, "fair_eval": true, "length_confounded": false},
+    {"seed": 50, "auc": 0.646484375, "permutation_p_value": 0.13386613386613386, "matched_pairs": 40, "fair_eval": true, "length_confounded": false}
+  ],
+  "note": "Raw/no-normalizer semantic RF remained distinguishable; this freeze captures the normalized-classifier smoke path suggested by Shivank."
+}

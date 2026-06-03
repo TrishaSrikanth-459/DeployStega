@@ -224,13 +224,34 @@ def _chunk_distance(a: Chunk, b: Chunk) -> int:
     return total + per_event
 
 
+def _chunk_text_signature(chunk: Chunk) -> Tuple[str, ...]:
+    return tuple(ref.text for ref in chunk.events)
+
+
+LENGTH_TOLERANCE_FLOOR_CHARS = 20
+
+
+def _within_length_tolerance(benign: Chunk, covert: Chunk, tolerance: Optional[float]) -> bool:
+    """Whether a benign/covert pair is close enough in total text length to be a fair
+    match. tolerance is relative (e.g. 0.30 = 30%); an absolute floor avoids rejecting
+    legitimately close short chunks. tolerance=None disables the gate."""
+    if tolerance is None:
+        return True
+    gap = abs(benign.text_len - covert.text_len)
+    allowed = max(LENGTH_TOLERANCE_FLOOR_CHARS, tolerance * max(benign.text_len, covert.text_len, 1))
+    return gap <= allowed
+
+
 def _match_chunks(
     benign_chunks: Sequence[Chunk],
     covert_chunks: Sequence[Chunk],
     *,
     seed: int,
     max_pairs: Optional[int],
-) -> List[Tuple[Chunk, Chunk]]:
+    require_distinct_text: bool,
+    length_tolerance: Optional[float] = None,
+    max_chunks_per_source: Optional[int] = None,
+) -> Tuple[List[Tuple[Chunk, Chunk]], Dict[str, Any]]:
     rng = random.Random(seed)
     benign_by_pattern: Dict[Tuple[str, str], List[Chunk]] = defaultdict(list)
     for chunk in benign_chunks:
@@ -240,24 +261,59 @@ def _match_chunks(
 
     covert_order = list(covert_chunks)
     rng.shuffle(covert_order)
-    covert_order.sort(key=lambda c: (c.pattern, c.text_len))
+    # Do not sort by text length before taking max_pairs: doing so silently
+    # selects the shortest covert chunks first and creates a semantic source tell
+    # even when each individual pair passes the length-tolerance gate.
 
     pairs: List[Tuple[Chunk, Chunk]] = []
+    stats = {
+        "no_pattern_candidate": 0,
+        "rejected_for_length": 0,
+        "rejected_for_source_cap": 0,
+        "matched": 0,
+    }
+    source_counts: Dict[str, int] = defaultdict(int)
     for covert in covert_order:
         candidates = benign_by_pattern.get(covert.pattern) or []
         if not candidates:
+            stats["no_pattern_candidate"] += 1
             continue
         lengths = [c.text_len for c in candidates]
         pos = bisect.bisect_left(lengths, covert.text_len)
         search_positions = list(range(max(0, pos - 8), min(len(candidates), pos + 9)))
         if not search_positions:
             search_positions = [min(pos, len(candidates) - 1)]
+        if require_distinct_text:
+            distinct_positions = [
+                i for i in search_positions
+                if _chunk_text_signature(candidates[i]) != _chunk_text_signature(covert)
+            ]
+            if not distinct_positions:
+                distinct_positions = [
+                    i for i, candidate in enumerate(candidates)
+                    if _chunk_text_signature(candidate) != _chunk_text_signature(covert)
+                ]
+            search_positions = distinct_positions
+        if not search_positions:
+            continue
+        # Cap how many chunks one covert source file contributes so a single trace
+        # cannot dominate the matched set (the old matcher drew 3/4 pairs from one file).
+        if max_chunks_per_source is not None and source_counts[str(covert.source)] >= max_chunks_per_source:
+            stats["rejected_for_source_cap"] += 1
+            continue
         best_i = min(search_positions, key=lambda i: _chunk_distance(candidates[i], covert))
+        # Fairness gate: refuse pairs whose lengths differ beyond tolerance instead of
+        # silently pairing e.g. a 225-char benign chunk with a 64-char covert chunk.
+        if not _within_length_tolerance(candidates[best_i], covert, length_tolerance):
+            stats["rejected_for_length"] += 1
+            continue
         benign = candidates.pop(best_i)
         pairs.append((benign, covert))
+        source_counts[str(covert.source)] += 1
+        stats["matched"] += 1
         if max_pairs is not None and len(pairs) >= max_pairs:
             break
-    return pairs
+    return pairs, stats
 
 
 def _normalized_event(ref: EventRef, idx: int, group_key: str, *, fixed_timing: bool) -> Dict[str, Any]:
@@ -345,6 +401,10 @@ def build_source_normalized_dataset(
     overwrite: bool = True,
     common_patterns: Sequence[Tuple[str, str]] = DEFAULT_COMMON_PATTERNS,
     fixed_timing: bool = True,
+    require_distinct_text: bool = True,
+    length_tolerance: Optional[float] = 0.30,
+    allow_length_confounded: bool = False,
+    max_chunks_per_source: Optional[int] = None,
 ) -> Tuple[Path, Path, Dict[str, Any]]:
     """Build a common-support source-normalized paired dataset.
 
@@ -384,9 +444,61 @@ def build_source_normalized_dataset(
         raise ValueError(f"No eligible covert chunks found in {covert_dir}")
 
     max_pairs = max_files_per_class if max_files_per_class and max_files_per_class > 0 else None
-    pairs = _match_chunks(benign_chunks, covert_chunks, seed=seed, max_pairs=max_pairs)
+    all_pairs, _all_stats = _match_chunks(
+        benign_chunks,
+        covert_chunks,
+        seed=seed,
+        max_pairs=None,
+        require_distinct_text=False,
+    )
+    identical_text_pairs = sum(
+        1 for benign, covert in all_pairs
+        if _chunk_text_signature(benign) == _chunk_text_signature(covert)
+    )
+    pairs, match_stats = _match_chunks(
+        benign_chunks,
+        covert_chunks,
+        seed=seed,
+        max_pairs=max_pairs,
+        require_distinct_text=require_distinct_text,
+        length_tolerance=length_tolerance,
+        max_chunks_per_source=max_chunks_per_source,
+    )
+    # Fairness gate: if the length tolerance rejected so many pairs that the eval would
+    # be unbuildable, this is a real signal that covert text is distributionally
+    # incompatible with benign (the bug we are fixing), NOT something to paper over.
+    # allow_length_confounded re-runs without the gate so the confounded "before"
+    # number can still be measured, but the manifest is flagged so it is never mistaken
+    # for a fair result.
+    length_confounded = False
+    if length_tolerance is not None and (not pairs or (max_pairs is not None and len(pairs) < max_pairs)):
+        if allow_length_confounded:
+            pairs, match_stats = _match_chunks(
+                benign_chunks,
+                covert_chunks,
+                seed=seed,
+                max_pairs=max_pairs,
+                require_distinct_text=require_distinct_text,
+                length_tolerance=None,
+                max_chunks_per_source=max_chunks_per_source,
+            )
+            length_confounded = True
     if not pairs:
-        raise ValueError("No matched benign/covert chunks found on common support")
+        raise ValueError(
+            "No matched benign/covert chunks found on common support. With the length "
+            f"fairness gate (tolerance={length_tolerance}), {match_stats.get('rejected_for_length', 0)} "
+            "pairs were rejected for length mismatch: covert text is distributionally "
+            "incompatible with benign (wrong carrier source/length). Regenerate covert "
+            "traces with same-corpus body-length text, or pass allow_length_confounded=True "
+            "to measure the confounded baseline (flagged, not a fair result)."
+        )
+    if not length_confounded and max_pairs is not None and len(pairs) < max_pairs:
+        raise ValueError(
+            f"Only {len(pairs)} matched pairs are available within length tolerance "
+            f"{length_tolerance}, but {max_pairs} were requested "
+            f"(rejected_for_length={match_stats.get('rejected_for_length', 0)}). Regenerate "
+            "covert traces with same-corpus body-length text or lower --max-eval-files."
+        )
 
     rng = random.Random(seed)
     rng.shuffle(pairs)
@@ -402,6 +514,14 @@ def build_source_normalized_dataset(
             "common_patterns": [f"{a}:{b}" for a, b in common_patterns],
             "benign_candidate_chunks": len(benign_chunks),
             "covert_candidate_chunks": len(covert_chunks),
+            "candidate_pairs_before_distinct_text_filter": len(all_pairs),
+            "identical_text_pairs_rejected": identical_text_pairs,
+            "require_distinct_text": require_distinct_text,
+            "length_tolerance": length_tolerance,
+            "length_confounded": length_confounded,
+            "fair_eval": (length_tolerance is not None) and not length_confounded,
+            "match_stats": match_stats,
+            "max_chunks_per_source": max_chunks_per_source,
             "matched_pairs": len(pairs),
             "seed": seed,
             "removed_leakage": [
@@ -422,12 +542,13 @@ def build_source_normalized_dataset(
     for idx, (benign, covert) in enumerate(pairs):
         benign_dst = benign_out / f"benign_{idx:06d}.jsonl"
         covert_dst = covert_out / f"covert_{idx:06d}.jsonl"
+        pair_group = f"pair_{idx:06d}"
         benign_rows = [
-            _normalized_event(ref, event_idx, benign.source_group, fixed_timing=fixed_timing)
+            _normalized_event(ref, event_idx, pair_group, fixed_timing=fixed_timing)
             for event_idx, ref in enumerate(benign.events)
         ]
         covert_rows = [
-            _normalized_event(ref, event_idx, covert.source_group, fixed_timing=fixed_timing)
+            _normalized_event(ref, event_idx, pair_group, fixed_timing=fixed_timing)
             for event_idx, ref in enumerate(covert.events)
         ]
         _write_jsonl(benign_dst, benign_rows)
@@ -467,6 +588,15 @@ def main() -> None:
     ap.add_argument("--max-events-per-file", type=int, default=2, help="Fixed events per output file")
     ap.add_argument("--common-patterns", default=",".join(f"{a}:{b}" for a, b in DEFAULT_COMMON_PATTERNS))
     ap.add_argument("--preserve-timing", action="store_true", help="Preserve source timing deltas instead of using fixed matched timing")
+    ap.add_argument("--allow-identical-text-pairs", action="store_true",
+                    help="Allow benign/covert normalized pairs with identical semantic_text; diagnostic only")
+    ap.add_argument("--length-tolerance", type=float, default=0.30,
+                    help="Relative text-length tolerance for fair pairing (0.30=30%%); negative disables the gate")
+    ap.add_argument("--allow-length-confounded", action="store_true",
+                    help="If the length gate leaves too few pairs, fall back to nearest-length pairing and flag "
+                         "the manifest as length_confounded; for measuring the confounded baseline only")
+    ap.add_argument("--max-chunks-per-source", type=int, default=0,
+                    help="Cap chunks contributed by one source file so a single trace cannot dominate; 0=no cap")
     args = ap.parse_args()
     _benign, _covert, summary = build_source_normalized_dataset(
         args.benign_dir,
@@ -477,6 +607,10 @@ def main() -> None:
         max_events_per_file=args.max_events_per_file,
         common_patterns=_parse_patterns(args.common_patterns),
         fixed_timing=not args.preserve_timing,
+        require_distinct_text=not args.allow_identical_text_pairs,
+        length_tolerance=None if args.length_tolerance < 0 else args.length_tolerance,
+        allow_length_confounded=args.allow_length_confounded,
+        max_chunks_per_source=None if args.max_chunks_per_source == 0 else args.max_chunks_per_source,
     )
     print(json.dumps(summary, indent=2))
 
