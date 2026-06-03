@@ -1646,11 +1646,11 @@ def main() -> None:
         default=os.environ.get("DEPLOYSTEGA_ENCODING_MODE", "selection"),
         help="Covert semantic encoding strategy. selection is the Shivank-style real-body lookup path.",
     )
-    parser.add_argument("--selection-max-secret-bytes", type=int, default=64)
+    parser.add_argument("--selection-max-secret-bytes", type=int, default=80)
     parser.add_argument("--selection-artifact-class", default="PullRequest")
     parser.add_argument("--selection-codebook-key", default="deploystega-selection-v1")
     parser.add_argument("--selection-retrieval-mode", choices=("hard-negative", "global"), default="hard-negative")
-    parser.add_argument("--selection-hard-negative-candidates", type=int, default=256)
+    parser.add_argument("--selection-hard-negative-candidates", type=int, default=512)
     args = parser.parse_args()
 
     root = args.root.resolve()
