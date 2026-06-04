@@ -1,0 +1,32 @@
+{
+  "state": "complete",
+  "name": "baseline_cross_rf",
+  "features": "cross",
+  "classifier": "rf",
+  "started_unix": 1780582657.557046,
+  "finished_unix": 1780583039.1111438,
+  "elapsed_seconds": 381.5540986061096,
+  "results": {
+    "name": "baseline_cross_rf",
+    "features": "cross",
+    "classifier": "rf",
+    "bert_context": false,
+    "epsilon": 1.1574347110821535,
+    "roc_auc": 0.578518958911349,
+    "target_fpr": 0.05,
+    "validation_threshold": 0.5403412698412697,
+    "validation_fpr": 0.03940886699507389,
+    "validation_tpr": 0.10344827586206896,
+    "actual_fpr": 0.03793103448275862,
+    "tpr": 0.1206896551724138,
+    "tp": 105.0,
+    "fp": 33.0,
+    "tn": 837.0,
+    "fn": 765.0,
+    "feature_dim": 82,
+    "n_fit": 3248,
+    "n_validation": 812,
+    "n_test": 1740,
+    "error": ""
+  }
+}

@@ -1,0 +1,1631 @@
+{
+  "encoding": "hard-negative_selection_v1",
+  "generator": "generate_selection_traces.py",
+  "semantic_text_source": "real benign GitHub edit bodies selected from keyed codebook",
+  "retrieval_mode": "hard-negative",
+  "hard_negative_candidates": 512,
+  "trace_skeleton_source": "benign trace skeletons; event timing/action structure preserved",
+  "artifact_class": "PullRequest",
+  "seed": 42,
+  "requested_traces": 2900,
+  "generated_traces": 2900,
+  "sender_traces": 2900,
+  "receiver_traces": 2900,
+  "skipped_capacity": 0,
+  "available_secrets_after_length_cap": 2984,
+  "max_secret_bytes": 80,
+  "codebooks": {
+    "PullRequest": {
+      "size": 2048,
+      "bits_per_selection": 9
+    }
+  },
+  "templates_available": 78,
+  "verification_metrics": {
+    "verification_success_rate": 1.0,
+    "verified": 2900,
+    "total": 2900
+  },
+  "traces": [
+    {
+      "trace": "trace_000000.jsonl",
+      "secret_id": "003507",
+      "secret_bytes": 42,
+      "payload_chunks": 38,
+      "source_template": "user_2812.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000001.jsonl",
+      "secret_id": "000116",
+      "secret_bytes": 60,
+      "payload_chunks": 54,
+      "source_template": "user_2602.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000002.jsonl",
+      "secret_id": "001577",
+      "secret_bytes": 69,
+      "payload_chunks": 62,
+      "source_template": "user_1586.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000003.jsonl",
+      "secret_id": "001173",
+      "secret_bytes": 21,
+      "payload_chunks": 19,
+      "source_template": "user_2800.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000004.jsonl",
+      "secret_id": "000857",
+      "secret_bytes": 42,
+      "payload_chunks": 38,
+      "source_template": "user_3292.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000005.jsonl",
+      "secret_id": "002404",
+      "secret_bytes": 25,
+      "payload_chunks": 23,
+      "source_template": "user_3260.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000006.jsonl",
+      "secret_id": "002286",
+      "secret_bytes": 79,
+      "payload_chunks": 71,
+      "source_template": "user_2807.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000007.jsonl",
+      "secret_id": "000483",
+      "secret_bytes": 32,
+      "payload_chunks": 29,
+      "source_template": "user_2798.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000008.jsonl",
+      "secret_id": "002405",
+      "secret_bytes": 28,
+      "payload_chunks": 25,
+      "source_template": "user_0260.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000009.jsonl",
+      "secret_id": "001886",
+      "secret_bytes": 40,
+      "payload_chunks": 36,
+      "source_template": "user_2724.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000010.jsonl",
+      "secret_id": "001141",
+      "secret_bytes": 34,
+      "payload_chunks": 31,
+      "source_template": "user_2814.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000011.jsonl",
+      "secret_id": "002146",
+      "secret_bytes": 43,
+      "payload_chunks": 39,
+      "source_template": "user_2819.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000012.jsonl",
+      "secret_id": "001664",
+      "secret_bytes": 35,
+      "payload_chunks": 32,
+      "source_template": "user_2602.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000013.jsonl",
+      "secret_id": "001104",
+      "secret_bytes": 36,
+      "payload_chunks": 32,
+      "source_template": "user_2802.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000014.jsonl",
+      "secret_id": "000353",
+      "secret_bytes": 31,
+      "payload_chunks": 28,
+      "source_template": "user_2838.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000015.jsonl",
+      "secret_id": "002731",
+      "secret_bytes": 63,
+      "payload_chunks": 56,
+      "source_template": "user_2805.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000016.jsonl",
+      "secret_id": "002961",
+      "secret_bytes": 22,
+      "payload_chunks": 20,
+      "source_template": "user_2812.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000017.jsonl",
+      "secret_id": "001734",
+      "secret_bytes": 23,
+      "payload_chunks": 21,
+      "source_template": "user_2456.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000018.jsonl",
+      "secret_id": "002372",
+      "secret_bytes": 34,
+      "payload_chunks": 31,
+      "source_template": "user_3221.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000019.jsonl",
+      "secret_id": "003628",
+      "secret_bytes": 33,
+      "payload_chunks": 30,
+      "source_template": "user_2805.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000020.jsonl",
+      "secret_id": "001301",
+      "secret_bytes": 35,
+      "payload_chunks": 32,
+      "source_template": "user_1839.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000021.jsonl",
+      "secret_id": "001887",
+      "secret_bytes": 47,
+      "payload_chunks": 42,
+      "source_template": "user_2727.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000022.jsonl",
+      "secret_id": "003524",
+      "secret_bytes": 34,
+      "payload_chunks": 31,
+      "source_template": "user_2604.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000023.jsonl",
+      "secret_id": "000939",
+      "secret_bytes": 60,
+      "payload_chunks": 54,
+      "source_template": "user_1586.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000024.jsonl",
+      "secret_id": "001670",
+      "secret_bytes": 47,
+      "payload_chunks": 42,
+      "source_template": "user_1839.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000025.jsonl",
+      "secret_id": "000940",
+      "secret_bytes": 38,
+      "payload_chunks": 34,
+      "source_template": "user_2724.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000026.jsonl",
+      "secret_id": "000800",
+      "secret_bytes": 55,
+      "payload_chunks": 49,
+      "source_template": "user_2316.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000027.jsonl",
+      "secret_id": "001969",
+      "secret_bytes": 36,
+      "payload_chunks": 32,
+      "source_template": "user_2805.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000028.jsonl",
+      "secret_id": "001908",
+      "secret_bytes": 49,
+      "payload_chunks": 44,
+      "source_template": "user_2316.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000029.jsonl",
+      "secret_id": "002899",
+      "secret_bytes": 37,
+      "payload_chunks": 33,
+      "source_template": "user_2806.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000030.jsonl",
+      "secret_id": "001209",
+      "secret_bytes": 52,
+      "payload_chunks": 47,
+      "source_template": "user_2797.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000031.jsonl",
+      "secret_id": "000479",
+      "secret_bytes": 31,
+      "payload_chunks": 28,
+      "source_template": "user_2803.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000032.jsonl",
+      "secret_id": "000574",
+      "secret_bytes": 61,
+      "payload_chunks": 55,
+      "source_template": "user_2021.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000033.jsonl",
+      "secret_id": "003663",
+      "secret_bytes": 44,
+      "payload_chunks": 40,
+      "source_template": "user_1840.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000034.jsonl",
+      "secret_id": "002707",
+      "secret_bytes": 55,
+      "payload_chunks": 49,
+      "source_template": "user_0033.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000035.jsonl",
+      "secret_id": "001707",
+      "secret_bytes": 31,
+      "payload_chunks": 28,
+      "source_template": "user_2796.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000036.jsonl",
+      "secret_id": "000711",
+      "secret_bytes": 56,
+      "payload_chunks": 50,
+      "source_template": "user_2813.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000037.jsonl",
+      "secret_id": "002194",
+      "secret_bytes": 55,
+      "payload_chunks": 49,
+      "source_template": "user_2803.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000038.jsonl",
+      "secret_id": "000266",
+      "secret_bytes": 64,
+      "payload_chunks": 57,
+      "source_template": "user_2724.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000039.jsonl",
+      "secret_id": "003642",
+      "secret_bytes": 48,
+      "payload_chunks": 43,
+      "source_template": "user_2021.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000040.jsonl",
+      "secret_id": "000625",
+      "secret_bytes": 40,
+      "payload_chunks": 36,
+      "source_template": "user_2177.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000041.jsonl",
+      "secret_id": "000712",
+      "secret_bytes": 20,
+      "payload_chunks": 18,
+      "source_template": "user_1840.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000042.jsonl",
+      "secret_id": "000028",
+      "secret_bytes": 45,
+      "payload_chunks": 40,
+      "source_template": "user_2456.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000043.jsonl",
+      "secret_id": "002126",
+      "secret_bytes": 20,
+      "payload_chunks": 18,
+      "source_template": "user_2812.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000044.jsonl",
+      "secret_id": "000482",
+      "secret_bytes": 69,
+      "payload_chunks": 62,
+      "source_template": "user_2814.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000045.jsonl",
+      "secret_id": "002310",
+      "secret_bytes": 28,
+      "payload_chunks": 25,
+      "source_template": "user_2916.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000046.jsonl",
+      "secret_id": "000647",
+      "secret_bytes": 46,
+      "payload_chunks": 41,
+      "source_template": "user_2916.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000047.jsonl",
+      "secret_id": "000797",
+      "secret_bytes": 26,
+      "payload_chunks": 24,
+      "source_template": "user_2822.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000048.jsonl",
+      "secret_id": "002561",
+      "secret_bytes": 26,
+      "payload_chunks": 24,
+      "source_template": "user_2809.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000049.jsonl",
+      "secret_id": "003369",
+      "secret_bytes": 54,
+      "payload_chunks": 48,
+      "source_template": "user_2021.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000050.jsonl",
+      "secret_id": "000054",
+      "secret_bytes": 76,
+      "payload_chunks": 68,
+      "source_template": "user_0260.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000051.jsonl",
+      "secret_id": "001680",
+      "secret_bytes": 16,
+      "payload_chunks": 15,
+      "source_template": "user_1840.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000052.jsonl",
+      "secret_id": "000811",
+      "secret_bytes": 24,
+      "payload_chunks": 22,
+      "source_template": "user_2802.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000053.jsonl",
+      "secret_id": "002870",
+      "secret_bytes": 63,
+      "payload_chunks": 56,
+      "source_template": "user_2838.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000054.jsonl",
+      "secret_id": "001422",
+      "secret_bytes": 55,
+      "payload_chunks": 49,
+      "source_template": "user_1840.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000055.jsonl",
+      "secret_id": "001333",
+      "secret_bytes": 54,
+      "payload_chunks": 48,
+      "source_template": "user_3260.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000056.jsonl",
+      "secret_id": "003547",
+      "secret_bytes": 31,
+      "payload_chunks": 28,
+      "source_template": "user_3260.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000057.jsonl",
+      "secret_id": "001956",
+      "secret_bytes": 61,
+      "payload_chunks": 55,
+      "source_template": "user_2798.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000058.jsonl",
+      "secret_id": "000462",
+      "secret_bytes": 66,
+      "payload_chunks": 59,
+      "source_template": "user_2806.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000059.jsonl",
+      "secret_id": "003257",
+      "secret_bytes": 46,
+      "payload_chunks": 41,
+      "source_template": "user_0125.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000060.jsonl",
+      "secret_id": "001639",
+      "secret_bytes": 45,
+      "payload_chunks": 40,
+      "source_template": "user_2727.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000061.jsonl",
+      "secret_id": "003511",
+      "secret_bytes": 29,
+      "payload_chunks": 26,
+      "source_template": "user_2809.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000062.jsonl",
+      "secret_id": "003729",
+      "secret_bytes": 49,
+      "payload_chunks": 44,
+      "source_template": "user_2806.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000063.jsonl",
+      "secret_id": "001862",
+      "secret_bytes": 56,
+      "payload_chunks": 50,
+      "source_template": "user_1839.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000064.jsonl",
+      "secret_id": "003550",
+      "secret_bytes": 35,
+      "payload_chunks": 32,
+      "source_template": "user_2916.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000065.jsonl",
+      "secret_id": "001426",
+      "secret_bytes": 17,
+      "payload_chunks": 16,
+      "source_template": "user_2604.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000066.jsonl",
+      "secret_id": "002867",
+      "secret_bytes": 49,
+      "payload_chunks": 44,
+      "source_template": "user_3161.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000067.jsonl",
+      "secret_id": "003706",
+      "secret_bytes": 47,
+      "payload_chunks": 42,
+      "source_template": "user_2823.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000068.jsonl",
+      "secret_id": "000379",
+      "secret_bytes": 29,
+      "payload_chunks": 26,
+      "source_template": "user_2404.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000069.jsonl",
+      "secret_id": "001915",
+      "secret_bytes": 37,
+      "payload_chunks": 33,
+      "source_template": "user_2805.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000070.jsonl",
+      "secret_id": "003434",
+      "secret_bytes": 75,
+      "payload_chunks": 67,
+      "source_template": "user_2404.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000071.jsonl",
+      "secret_id": "001093",
+      "secret_bytes": 23,
+      "payload_chunks": 21,
+      "source_template": "user_2213.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000072.jsonl",
+      "secret_id": "003346",
+      "secret_bytes": 56,
+      "payload_chunks": 50,
+      "source_template": "user_2724.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000073.jsonl",
+      "secret_id": "000060",
+      "secret_bytes": 63,
+      "payload_chunks": 56,
+      "source_template": "user_2795.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000074.jsonl",
+      "secret_id": "002331",
+      "secret_bytes": 71,
+      "payload_chunks": 64,
+      "source_template": "user_2724.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000075.jsonl",
+      "secret_id": "001625",
+      "secret_bytes": 56,
+      "payload_chunks": 50,
+      "source_template": "user_2820.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000076.jsonl",
+      "secret_id": "002118",
+      "secret_bytes": 29,
+      "payload_chunks": 26,
+      "source_template": "user_2234.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000077.jsonl",
+      "secret_id": "001605",
+      "secret_bytes": 32,
+      "payload_chunks": 29,
+      "source_template": "user_0882.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000078.jsonl",
+      "secret_id": "000925",
+      "secret_bytes": 22,
+      "payload_chunks": 20,
+      "source_template": "user_2404.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000079.jsonl",
+      "secret_id": "003809",
+      "secret_bytes": 43,
+      "payload_chunks": 39,
+      "source_template": "user_2812.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000080.jsonl",
+      "secret_id": "002619",
+      "secret_bytes": 44,
+      "payload_chunks": 40,
+      "source_template": "user_2725.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000081.jsonl",
+      "secret_id": "001551",
+      "secret_bytes": 43,
+      "payload_chunks": 39,
+      "source_template": "user_2810.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000082.jsonl",
+      "secret_id": "003036",
+      "secret_bytes": 38,
+      "payload_chunks": 34,
+      "source_template": "user_2795.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000083.jsonl",
+      "secret_id": "002163",
+      "secret_bytes": 33,
+      "payload_chunks": 30,
+      "source_template": "user_2818.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000084.jsonl",
+      "secret_id": "003670",
+      "secret_bytes": 39,
+      "payload_chunks": 35,
+      "source_template": "user_1586.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000085.jsonl",
+      "secret_id": "002518",
+      "secret_bytes": 69,
+      "payload_chunks": 62,
+      "source_template": "user_2803.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000086.jsonl",
+      "secret_id": "001512",
+      "secret_bytes": 34,
+      "payload_chunks": 31,
+      "source_template": "user_2709.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000087.jsonl",
+      "secret_id": "003736",
+      "secret_bytes": 20,
+      "payload_chunks": 18,
+      "source_template": "user_2604.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000088.jsonl",
+      "secret_id": "000584",
+      "secret_bytes": 61,
+      "payload_chunks": 55,
+      "source_template": "user_2820.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000089.jsonl",
+      "secret_id": "002132",
+      "secret_bytes": 35,
+      "payload_chunks": 32,
+      "source_template": "user_3260.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000090.jsonl",
+      "secret_id": "000802",
+      "secret_bytes": 47,
+      "payload_chunks": 42,
+      "source_template": "user_2482.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000091.jsonl",
+      "secret_id": "001553",
+      "secret_bytes": 60,
+      "payload_chunks": 54,
+      "source_template": "user_2815.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000092.jsonl",
+      "secret_id": "003860",
+      "secret_bytes": 22,
+      "payload_chunks": 20,
+      "source_template": "user_2021.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000093.jsonl",
+      "secret_id": "002976",
+      "secret_bytes": 38,
+      "payload_chunks": 34,
+      "source_template": "user_2213.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000094.jsonl",
+      "secret_id": "002817",
+      "secret_bytes": 48,
+      "payload_chunks": 43,
+      "source_template": "user_2795.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000095.jsonl",
+      "secret_id": "001711",
+      "secret_bytes": 80,
+      "payload_chunks": 72,
+      "source_template": "user_0033.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000096.jsonl",
+      "secret_id": "003763",
+      "secret_bytes": 32,
+      "payload_chunks": 29,
+      "source_template": "user_2807.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000097.jsonl",
+      "secret_id": "002068",
+      "secret_bytes": 67,
+      "payload_chunks": 60,
+      "source_template": "user_2799.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000098.jsonl",
+      "secret_id": "000770",
+      "secret_bytes": 41,
+      "payload_chunks": 37,
+      "source_template": "user_2805.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000099.jsonl",
+      "secret_id": "000240",
+      "secret_bytes": 47,
+      "payload_chunks": 42,
+      "source_template": "user_2799.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000100.jsonl",
+      "secret_id": "002367",
+      "secret_bytes": 49,
+      "payload_chunks": 44,
+      "source_template": "user_2813.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000101.jsonl",
+      "secret_id": "003683",
+      "secret_bytes": 39,
+      "payload_chunks": 35,
+      "source_template": "user_2799.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000102.jsonl",
+      "secret_id": "002236",
+      "secret_bytes": 40,
+      "payload_chunks": 36,
+      "source_template": "user_2812.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000103.jsonl",
+      "secret_id": "000744",
+      "secret_bytes": 54,
+      "payload_chunks": 48,
+      "source_template": "user_3260.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000104.jsonl",
+      "secret_id": "001839",
+      "secret_bytes": 52,
+      "payload_chunks": 47,
+      "source_template": "user_2213.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000105.jsonl",
+      "secret_id": "002912",
+      "secret_bytes": 41,
+      "payload_chunks": 37,
+      "source_template": "user_2795.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000106.jsonl",
+      "secret_id": "000888",
+      "secret_bytes": 36,
+      "payload_chunks": 32,
+      "source_template": "user_2798.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000107.jsonl",
+      "secret_id": "000086",
+      "secret_bytes": 26,
+      "payload_chunks": 24,
+      "source_template": "user_3292.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000108.jsonl",
+      "secret_id": "003073",
+      "secret_bytes": 47,
+      "payload_chunks": 42,
+      "source_template": "user_2482.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000109.jsonl",
+      "secret_id": "001019",
+      "secret_bytes": 24,
+      "payload_chunks": 22,
+      "source_template": "user_2818.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000110.jsonl",
+      "secret_id": "000674",
+      "secret_bytes": 24,
+      "payload_chunks": 22,
+      "source_template": "user_2797.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000111.jsonl",
+      "secret_id": "000576",
+      "secret_bytes": 69,
+      "payload_chunks": 62,
+      "source_template": "user_2455.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000112.jsonl",
+      "secret_id": "001992",
+      "secret_bytes": 56,
+      "payload_chunks": 50,
+      "source_template": "user_2807.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000113.jsonl",
+      "secret_id": "001129",
+      "secret_bytes": 69,
+      "payload_chunks": 62,
+      "source_template": "user_2797.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000114.jsonl",
+      "secret_id": "000214",
+      "secret_bytes": 56,
+      "payload_chunks": 50,
+      "source_template": "user_2727.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000115.jsonl",
+      "secret_id": "002250",
+      "secret_bytes": 56,
+      "payload_chunks": 50,
+      "source_template": "user_2819.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000116.jsonl",
+      "secret_id": "003718",
+      "secret_bytes": 41,
+      "payload_chunks": 37,
+      "source_template": "user_3161.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000117.jsonl",
+      "secret_id": "001500",
+      "secret_bytes": 21,
+      "payload_chunks": 19,
+      "source_template": "user_2604.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000118.jsonl",
+      "secret_id": "000001",
+      "secret_bytes": 36,
+      "payload_chunks": 32,
+      "source_template": "user_2798.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000119.jsonl",
+      "secret_id": "002010",
+      "secret_bytes": 21,
+      "payload_chunks": 19,
+      "source_template": "user_2805.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000120.jsonl",
+      "secret_id": "003336",
+      "secret_bytes": 41,
+      "payload_chunks": 37,
+      "source_template": "user_2725.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000121.jsonl",
+      "secret_id": "000540",
+      "secret_bytes": 31,
+      "payload_chunks": 28,
+      "source_template": "user_2807.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000122.jsonl",
+      "secret_id": "001483",
+      "secret_bytes": 26,
+      "payload_chunks": 24,
+      "source_template": "user_2803.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000123.jsonl",
+      "secret_id": "000902",
+      "secret_bytes": 47,
+      "payload_chunks": 42,
+      "source_template": "user_2078.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000124.jsonl",
+      "secret_id": "000012",
+      "secret_bytes": 40,
+      "payload_chunks": 36,
+      "source_template": "user_3134.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000125.jsonl",
+      "secret_id": "002078",
+      "secret_bytes": 36,
+      "payload_chunks": 32,
+      "source_template": "user_2482.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000126.jsonl",
+      "secret_id": "002931",
+      "secret_bytes": 56,
+      "payload_chunks": 50,
+      "source_template": "user_3222.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000127.jsonl",
+      "secret_id": "002848",
+      "secret_bytes": 61,
+      "payload_chunks": 55,
+      "source_template": "user_2836.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000128.jsonl",
+      "secret_id": "002289",
+      "secret_bytes": 33,
+      "payload_chunks": 30,
+      "source_template": "user_2456.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000129.jsonl",
+      "secret_id": "001253",
+      "secret_bytes": 33,
+      "payload_chunks": 30,
+      "source_template": "user_2838.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000130.jsonl",
+      "secret_id": "000818",
+      "secret_bytes": 33,
+      "payload_chunks": 30,
+      "source_template": "user_0260.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000131.jsonl",
+      "secret_id": "000444",
+      "secret_bytes": 68,
+      "payload_chunks": 61,
+      "source_template": "user_2816.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000132.jsonl",
+      "secret_id": "001252",
+      "secret_bytes": 56,
+      "payload_chunks": 50,
+      "source_template": "user_2483.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000133.jsonl",
+      "secret_id": "003203",
+      "secret_bytes": 22,
+      "payload_chunks": 20,
+      "source_template": "user_2813.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000134.jsonl",
+      "secret_id": "002573",
+      "secret_bytes": 52,
+      "payload_chunks": 47,
+      "source_template": "user_2727.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000135.jsonl",
+      "secret_id": "003379",
+      "secret_bytes": 46,
+      "payload_chunks": 41,
+      "source_template": "user_0882.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000136.jsonl",
+      "secret_id": "003062",
+      "secret_bytes": 70,
+      "payload_chunks": 63,
+      "source_template": "user_2809.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000137.jsonl",
+      "secret_id": "002851",
+      "secret_bytes": 32,
+      "payload_chunks": 29,
+      "source_template": "user_2820.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000138.jsonl",
+      "secret_id": "003808",
+      "secret_bytes": 37,
+      "payload_chunks": 33,
+      "source_template": "user_2213.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000139.jsonl",
+      "secret_id": "001832",
+      "secret_bytes": 57,
+      "payload_chunks": 51,
+      "source_template": "user_2795.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000140.jsonl",
+      "secret_id": "002267",
+      "secret_bytes": 46,
+      "payload_chunks": 41,
+      "source_template": "user_2603.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000141.jsonl",
+      "secret_id": "003398",
+      "secret_bytes": 56,
+      "payload_chunks": 50,
+      "source_template": "user_2709.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000142.jsonl",
+      "secret_id": "002256",
+      "secret_bytes": 32,
+      "payload_chunks": 29,
+      "source_template": "user_2316.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000143.jsonl",
+      "secret_id": "003397",
+      "secret_bytes": 27,
+      "payload_chunks": 24,
+      "source_template": "user_2811.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000144.jsonl",
+      "secret_id": "001549",
+      "secret_bytes": 37,
+      "payload_chunks": 33,
+      "source_template": "user_2805.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000145.jsonl",
+      "secret_id": "003014",
+      "secret_bytes": 36,
+      "payload_chunks": 32,
+      "source_template": "user_1586.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000146.jsonl",
+      "secret_id": "002915",
+      "secret_bytes": 32,
+      "payload_chunks": 29,
+      "source_template": "user_2814.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000147.jsonl",
+      "secret_id": "003428",
+      "secret_bytes": 26,
+      "payload_chunks": 24,
+      "source_template": "user_3260.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000148.jsonl",
+      "secret_id": "003618",
+      "secret_bytes": 72,
+      "payload_chunks": 64,
+      "source_template": "user_2818.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000149.jsonl",
+      "secret_id": "002452",
+      "secret_bytes": 33,
+      "payload_chunks": 30,
+      "source_template": "user_3221.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000150.jsonl",
+      "secret_id": "000975",
+      "secret_bytes": 30,
+      "payload_chunks": 27,
+      "source_template": "user_2808.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000151.jsonl",
+      "secret_id": "003562",
+      "secret_bytes": 30,
+      "payload_chunks": 27,
+      "source_template": "user_2825.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000152.jsonl",
+      "secret_id": "000946",
+      "secret_bytes": 51,
+      "payload_chunks": 46,
+      "source_template": "user_2821.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000153.jsonl",
+      "secret_id": "002373",
+      "secret_bytes": 32,
+      "payload_chunks": 29,
+      "source_template": "user_2810.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000154.jsonl",
+      "secret_id": "001214",
+      "secret_bytes": 52,
+      "payload_chunks": 47,
+      "source_template": "user_2836.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000155.jsonl",
+      "secret_id": "002137",
+      "secret_bytes": 16,
+      "payload_chunks": 15,
+      "source_template": "user_0486.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000156.jsonl",
+      "secret_id": "001101",
+      "secret_bytes": 42,
+      "payload_chunks": 38,
+      "source_template": "user_2803.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000157.jsonl",
+      "secret_id": "001280",
+      "secret_bytes": 58,
+      "payload_chunks": 52,
+      "source_template": "user_2825.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000158.jsonl",
+      "secret_id": "002701",
+      "secret_bytes": 61,
+      "payload_chunks": 55,
+      "source_template": "user_3260.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000159.jsonl",
+      "secret_id": "002764",
+      "secret_bytes": 71,
+      "payload_chunks": 64,
+      "source_template": "user_1839.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000160.jsonl",
+      "secret_id": "000735",
+      "secret_bytes": 43,
+      "payload_chunks": 39,
+      "source_template": "user_2021.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000161.jsonl",
+      "secret_id": "002723",
+      "secret_bytes": 47,
+      "payload_chunks": 42,
+      "source_template": "user_2604.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000162.jsonl",
+      "secret_id": "000238",
+      "secret_bytes": 65,
+      "payload_chunks": 58,
+      "source_template": "user_2802.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000163.jsonl",
+      "secret_id": "002448",
+      "secret_bytes": 35,
+      "payload_chunks": 32,
+      "source_template": "user_2404.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000164.jsonl",
+      "secret_id": "002057",
+      "secret_bytes": 20,
+      "payload_chunks": 18,
+      "source_template": "user_0721.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000165.jsonl",
+      "secret_id": "000034",
+      "secret_bytes": 46,
+      "payload_chunks": 41,
+      "source_template": "user_3134.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000166.jsonl",
+      "secret_id": "001289",
+      "secret_bytes": 73,
+      "payload_chunks": 65,
+      "source_template": "user_2808.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000167.jsonl",
+      "secret_id": "001321",
+      "secret_bytes": 32,
+      "payload_chunks": 29,
+      "source_template": "user_2799.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000168.jsonl",
+      "secret_id": "002022",
+      "secret_bytes": 64,
+      "payload_chunks": 57,
+      "source_template": "user_2812.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000169.jsonl",
+      "secret_id": "003111",
+      "secret_bytes": 74,
+      "payload_chunks": 66,
+      "source_template": "user_2021.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000170.jsonl",
+      "secret_id": "001190",
+      "secret_bytes": 43,
+      "payload_chunks": 39,
+      "source_template": "user_0125.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000171.jsonl",
+      "secret_id": "000944",
+      "secret_bytes": 33,
+      "payload_chunks": 30,
+      "source_template": "user_1994.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000172.jsonl",
+      "secret_id": "001445",
+      "secret_bytes": 78,
+      "payload_chunks": 70,
+      "source_template": "user_2723.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000173.jsonl",
+      "secret_id": "003722",
+      "secret_bytes": 41,
+      "payload_chunks": 37,
+      "source_template": "user_2579.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000174.jsonl",
+      "secret_id": "000974",
+      "secret_bytes": 69,
+      "payload_chunks": 62,
+      "source_template": "user_2822.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000175.jsonl",
+      "secret_id": "003922",
+      "secret_bytes": 40,
+      "payload_chunks": 36,
+      "source_template": "user_2823.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000176.jsonl",
+      "secret_id": "001395",
+      "secret_bytes": 71,
+      "payload_chunks": 64,
+      "source_template": "user_2916.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000177.jsonl",
+      "secret_id": "000096",
+      "secret_bytes": 35,
+      "payload_chunks": 32,
+      "source_template": "user_3221.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000178.jsonl",
+      "secret_id": "000110",
+      "secret_bytes": 43,
+      "payload_chunks": 39,
+      "source_template": "user_3161.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000179.jsonl",
+      "secret_id": "001003",
+      "secret_bytes": 19,
+      "payload_chunks": 17,
+      "source_template": "user_2579.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000180.jsonl",
+      "secret_id": "003677",
+      "secret_bytes": 25,
+      "payload_chunks": 23,
+      "source_template": "user_2814.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000181.jsonl",
+      "secret_id": "001892",
+      "secret_bytes": 64,
+      "payload_chunks": 57,
+      "source_template": "user_2804.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000182.jsonl",
+      "secret_id": "002759",
+      "secret_bytes": 51,
+      "payload_chunks": 46,
+      "source_template": "user_2807.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000183.jsonl",
+      "secret_id": "003796",
+      "secret_bytes": 53,
+      "payload_chunks": 48,
+      "source_template": "user_2816.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000184.jsonl",
+      "secret_id": "003318",
+      "secret_bytes": 47,
+      "payload_chunks": 42,
+      "source_template": "user_3222.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000185.jsonl",
+      "secret_id": "000331",
+      "secret_bytes": 49,
+      "payload_chunks": 44,
+      "source_template": "user_2821.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000186.jsonl",
+      "secret_id": "000498",
+      "secret_bytes": 34,
+      "payload_chunks": 31,
+      "source_template": "user_2316.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000187.jsonl",
+      "secret_id": "001245",
+      "secret_bytes": 17,
+      "payload_chunks": 16,
+      "source_template": "user_2801.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000188.jsonl",
+      "secret_id": "000575",
+      "secret_bytes": 22,
+      "payload_chunks": 20,
+      "source_template": "user_0260.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000189.jsonl",
+      "secret_id": "002529",
+      "secret_bytes": 22,
+      "payload_chunks": 20,
+      "source_template": "user_2818.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000190.jsonl",
+      "secret_id": "001792",
+      "secret_bytes": 36,
+      "payload_chunks": 32,
+      "source_template": "user_2021.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000191.jsonl",
+      "secret_id": "002324",
+      "secret_bytes": 27,
+      "payload_chunks": 24,
+      "source_template": "user_2727.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000192.jsonl",
+      "secret_id": "001606",
+      "secret_bytes": 48,
+      "payload_chunks": 43,
+      "source_template": "user_2810.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000193.jsonl",
+      "secret_id": "001407",
+      "secret_bytes": 22,
+      "payload_chunks": 20,
+      "source_template": "user_1839.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000194.jsonl",
+      "secret_id": "000716",
+      "secret_bytes": 61,
+      "payload_chunks": 55,
+      "source_template": "user_2078.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000195.jsonl",
+      "secret_id": "002004",
+      "secret_bytes": 24,
+      "payload_chunks": 22,
+      "source_template": "user_2234.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000196.jsonl",
+      "secret_id": "000073",
+      "secret_bytes": 36,
+      "payload_chunks": 32,
+      "source_template": "user_2801.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000197.jsonl",
+      "secret_id": "000718",
+      "secret_bytes": 25,
+      "payload_chunks": 23,
+      "source_template": "user_2796.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000198.jsonl",
+      "secret_id": "000663",
+      "secret_bytes": 37,
+      "payload_chunks": 33,
+      "source_template": "user_2800.jsonl",
+      "verification_passed": true
+    },
+    {
+      "trace": "trace_000199.jsonl",
+      "secret_id": "003085",
+      "secret_bytes": 46,
+      "payload_chunks": 41,
+      "source_template": "user_2815.jsonl",
+      "verification_passed": true
+    }
+  ]
+}

@@ -6,10 +6,11 @@ benign D from covert D' using trace length, role labels, repo namespaces,
 identifier distributions, revisit rates, action-key presence, or time anchors.
 
 For each pair, both output files use the same benign carrier event sequence.
-Both benign and covert output semantic text are drawn only from original benign
-trace rows. The benign file keeps text from its benign carrier when present;
-the covert file receives length-matched text sampled from the original benign
-trace text pool. Structural routing fields are otherwise identical.
+Both outputs use the same benign carrier sequence. Diagnostic modes can either
+use original benign text on both sides, draw both sides from a generated pool,
+or overlay actual covert payload texts onto the matched benign carrier while
+leaving non-payload carrier text unchanged. Structural routing fields are
+otherwise identical.
 """
 from __future__ import annotations
 
@@ -80,14 +81,31 @@ def _load_cover_texts(project_root: Path) -> List[str]:
     return texts
 
 
+def _first_text(event: Dict[str, Any]) -> str:
+    for key in ("semantic_text", "text", "body", "message", "content", "title"):
+        value = event.get(key)
+        if value is not None and str(value).strip():
+            return str(value).strip()[:4000]
+    return ""
+
+
 def _extract_payload_texts(events: Iterable[Dict[str, Any]]) -> List[str]:
     out: List[str] = []
     for event in events:
-        for key in ("semantic_text", "text", "body", "message", "content", "title"):
-            value = event.get(key)
-            if value is not None and str(value).strip():
-                out.append(str(value).strip()[:4000])
-                break
+        text = _first_text(event)
+        if text:
+            out.append(text)
+    return out
+
+
+def _extract_payload_chunk_texts(events: Iterable[Dict[str, Any]]) -> List[str]:
+    out: List[str] = []
+    for event in events:
+        if "payload_chunk_index" not in event:
+            continue
+        text = _first_text(event)
+        if text:
+            out.append(text)
     return out
 
 
@@ -214,21 +232,32 @@ def build_structural_parity_dataset(
 
     if text_mode == "corpus_cover":
         text_mode = "benign_trace"
-    if text_mode not in {"benign_trace", "generated_pool"}:
-        raise ValueError(f"Unsupported text_mode={text_mode!r}; expected benign_trace or generated_pool")
+    if text_mode not in {"benign_trace", "generated_pool", "payload_overlay"}:
+        raise ValueError(
+            f"Unsupported text_mode={text_mode!r}; expected benign_trace, generated_pool, or payload_overlay"
+        )
 
     original_benign_text_pool = _load_original_benign_texts(benign_files)
     if not original_benign_text_pool:
         raise ValueError("No text fields found in original benign traces; cannot build benign-only semantic parity data")
     benign_buckets = _build_length_buckets(original_benign_text_pool)
 
-    # Diagnostic-only mode kept for controlled debugging, never used by the main run.
+    # Diagnostic-only modes kept for controlled debugging. generated_pool replaces
+    # every carrier text with generated/covert text and can exaggerate semantic
+    # distinguishability. payload_overlay is the more faithful paired diagnostic:
+    # it keeps benign carrier text unchanged and overlays only actual payload
+    # chunks from the covert trace onto the matched covert side.
     covert_payloads_by_path: Dict[Path, List[str]] = {}
     generated_text_pool: List[str] = []
     generated_buckets: Dict[int, List[str]] = {}
-    if text_mode == "generated_pool":
+    if text_mode in {"generated_pool", "payload_overlay"}:
         cover_texts = _load_cover_texts(project_root)
-        covert_payloads_by_path = {path: _extract_payload_texts(_load_jsonl_events(path)) for path in covert_files}
+        for path in covert_files:
+            events = _load_jsonl_events(path)
+            payloads = _extract_payload_chunk_texts(events)
+            if text_mode == "generated_pool" and not payloads:
+                payloads = _extract_payload_texts(events)
+            covert_payloads_by_path[path] = payloads
         generated_text_pool = [text for payloads in covert_payloads_by_path.values() for text in payloads]
         if not generated_text_pool:
             generated_text_pool = cover_texts
@@ -250,16 +279,17 @@ def build_structural_parity_dataset(
             carrier_events = source_carrier_events
         payload_texts: List[str] = []
         benign_payload_texts: List[str] = []
-        if text_mode == "generated_pool":
+        if text_mode in {"generated_pool", "payload_overlay"}:
             payload_texts = covert_payloads_by_path.get(payload_path, [])
             benign_payload_texts = covert_payloads_by_path.get(benign_payload_path, [])
             if not payload_texts:
                 payload_texts = [_sample_length_matched_text(generated_text_pool, generated_buckets, 250, rng)]
-            if not benign_payload_texts:
+            if text_mode == "generated_pool" and not benign_payload_texts:
                 benign_payload_texts = [_sample_length_matched_text(generated_text_pool, generated_buckets, len(payload_texts[0]), rng)]
 
         benign_rows: List[Dict[str, Any]] = []
         covert_rows: List[Dict[str, Any]] = []
+        overlay_cursor = 0
         for j, carrier in enumerate(carrier_events):
             base = _normalize_carrier_event(carrier, pair_id, j, role)
             benign = dict(base)
@@ -278,6 +308,20 @@ def build_structural_parity_dataset(
                     rng,
                     forbidden={benign_text},
                 )
+            elif text_mode == "payload_overlay":
+                benign_text = carrier_text
+                covert_text = carrier_text
+                if overlay_cursor < len(payload_texts) and carrier_texts:
+                    covert_text = _payload_slot_text(
+                        payload_texts,
+                        generated_text_pool,
+                        generated_buckets,
+                        overlay_cursor,
+                        rng,
+                        target_len=len(carrier_text),
+                        forbidden={carrier_text},
+                    )
+                    overlay_cursor += 1
             else:
                 # Diagnostic-only mode: useful to prove semantic-source leakage,
                 # but not appropriate for the main experiment because controls
@@ -324,7 +368,11 @@ def build_structural_parity_dataset(
             "covert_reference_file": str(payload_path),
             "events": len(carrier_events),
             "source_events": len(source_carrier_events),
-            "semantic_text_source": "original_benign_traces" if text_mode == "benign_trace" else "generated_pool_diagnostic",
+            "semantic_text_source": (
+                "original_benign_traces" if text_mode == "benign_trace"
+                else "actual_payload_overlay" if text_mode == "payload_overlay"
+                else "generated_pool_diagnostic"
+            ),
             "covert_payload_texts": len(payload_texts),
             "benign_payload_texts": len(benign_payload_texts),
         })
@@ -341,8 +389,16 @@ def build_structural_parity_dataset(
         "text_mode": text_mode,
         "original_benign_text_pool_size": len(original_benign_text_pool),
         "generated_text_pool_size": len(generated_text_pool),
-        "semantic_text_source": "original_benign_traces" if text_mode == "benign_trace" else "generated_pool_diagnostic",
-        "note": "Main mode: both benign and covert semantic_text are sampled only from original benign trace text; structural carrier traces are identical.",
+        "semantic_text_source": (
+            "original_benign_traces" if text_mode == "benign_trace"
+            else "actual_payload_overlay" if text_mode == "payload_overlay"
+            else "generated_pool_diagnostic"
+        ),
+        "note": (
+            "Benign-trace mode samples both sides from original benign trace text; "
+            "payload-overlay mode keeps benign carrier text and overlays only actual covert payload chunks; "
+            "generated-pool mode is diagnostic-only. Structural carrier traces are identical."
+        ),
     }
     with (out_root / "manifest.json").open("w", encoding="utf-8") as f:
         json.dump({"summary": summary, "pairs": manifest}, f, indent=2)

@@ -1,0 +1,32 @@
+{
+  "state": "complete",
+  "name": "behavioral_only_rf",
+  "features": "behavioral",
+  "classifier": "rf",
+  "started_unix": 1780582260.4319925,
+  "finished_unix": 1780582287.4771833,
+  "elapsed_seconds": 27.045191287994385,
+  "results": {
+    "name": "behavioral_only_rf",
+    "features": "behavioral",
+    "classifier": "rf",
+    "bert_context": false,
+    "epsilon": 0.0,
+    "roc_auc": 0.5,
+    "target_fpr": 0.05,
+    "validation_threshold": 0.5613333333333335,
+    "validation_fpr": 0.0024630541871921183,
+    "validation_tpr": 0.0024630541871921183,
+    "actual_fpr": 0.005747126436781609,
+    "tpr": 0.005747126436781609,
+    "tp": 5.0,
+    "fp": 5.0,
+    "tn": 865.0,
+    "fn": 865.0,
+    "feature_dim": 76,
+    "n_fit": 3248,
+    "n_validation": 812,
+    "n_test": 1740,
+    "error": ""
+  }
+}

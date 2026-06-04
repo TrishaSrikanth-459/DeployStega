@@ -1,0 +1,135 @@
+{
+  "sender_files_seen": 2900,
+  "text_events_scanned": 7775,
+  "artifact_action_counts": {
+    "PullRequest:edit": 7775
+  },
+  "rates": {
+    "backtick": 0.4317684887459807,
+    "url": 1.0,
+    "code_fence": 0.18855305466237943,
+    "newline": 0.942508038585209
+  },
+  "examples": [
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Triggering TagBot for merged registry pull request: https://github.com/JuliaRegistries/General/pull/132127"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "The solution for this issue has been :rocket: deployed to production :rocket: in version 9.1.58-4 and is now subject to a 7-day regression period :calendar:. Here is the list of pull requests that resolve this issue:\n\n- https://github.com/Expensify/App/pull/62082\r\n\n\nIf no regressions arise, payment will be issued on 2025-06-11. :confetti_ball:\n\nFor reference, here are some details about the assignees on this issue:\n- @thesahindia requires payment through NewDot Manual Requests\n- @nkdengineer requires payment [automatic offer](https://www.upwork.com/nx/wm/offer/107283082) (Contributor)"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "## Root Cause\nThe pre-commit workflow was failing because the file `.github/workflows/pre-commit.yml` was missing a newline character at the end. According to POSIX standards, text files should end with a newline character. The pre-commit hook 'end-of-file-fixer' was enforcing this standard and failing when it detected the missing newline.\n\n## Mitigation Steps\nAdded the missing newline character at the end of the `.github/workflows/pre-commit.yml` file. This ensures the file complies with POSIX standards and passes the pre-commit hook checks.\n\n## PR Link\nhttps://github.com/CloudSmith-Agent-Ben"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Bump minimum Node.js version to 22.14.0 (#51840)\n\nSummary:\nPull Request resolved: https://github.com/facebook/react-native/pull/51840\n\nBumps the minimum version of Node.js in React Native to the current active LTS release (22.x, upgraded from 18.x which is now out of support).\n\n- CI configurations are reduced from `[22, 20, 18]` to `[24, 22]`.\n\n{F1978909878}\n\nSee https://nodejs.org/en/about/previous-releases.\n\nChangelog:\n[General][Breaking] - Our new minimum Node version is Node.js 22\n\nReviewed By: yungsters, cortinico\n\nDifferential Revision: D76037015\n\nfbshipit-source-id: b6e4b3ee279a9a93d716"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Registration pull request created: [JuliaRegistries/General/132448](https://github.com/JuliaRegistries/General/pull/132448)\n\n### Tagging\n\nAfter the above pull request is merged, it is recommended that a tag is created on this repository for the registered package version.\n\nThis will be done automatically if the [Julia TagBot GitHub Action](https://github.com/marketplace/actions/julia-tagbot) is installed, or can be done manually through the github interface, or via:\n```\ngit tag -a v0.39.1 -m \"<description of version>\" e84aec1ace71dd3236623cebae52aa9f7a4088f8\ngit push origin v0.39.1\n```"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Bump minimum Node.js version to 22.14.0 (#51840)\n\nSummary:\nPull Request resolved: https://github.com/facebook/react-native/pull/51840\n\nBumps the minimum version of Node.js in React Native to the current active LTS release (22.x, upgraded from 18.x which is now out of support).\n\n- CI configurations are reduced from `[22, 20, 18]` to `[24, 22]`.\n\n{F1978909878}\n\nSee https://nodejs.org/en/about/previous-releases.\n\nChangelog:\n[General][Breaking] - Our new minimum Node version is Node.js 22\n\nReviewed By: yungsters, cortinico\n\nDifferential Revision: D76037015\n\nfbshipit-source-id: b6e4b3ee279a9a93d716"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Rename root -> view in ViewManager parameters (#51755)\n\nSummary:\nPull Request resolved: https://github.com/facebook/react-native/pull/51755\n\nthis diff renames root -> view in ViewManager parameters\n\nchangelog: [internal] internal\n\nReviewed By: mlord93\n\nDifferential Revision: D75803186\n\nfbshipit-source-id: e70708b5b504c13d617be3becac340d65471e67c"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "imx: 6-12: refresh patches and kernel configs\n\npatches:\n - remove patches from 6.7-6.12 that are now upstream.\n - refresh remaining patches\n - 502-6.13-arm64-dts-freescale-rename-gw7905-to-gw75xx.patch was\n   misnamed as that patch went upstream in 6.12 and thus is also removed\n - 504-6.13-arm64-dts-imx-Add-i.MX8M-Plus-Gateworks-GW82XX-2X-support.patch\n   was refreshed to the final version that was accepted upstream\n - 600-PCI-imx6-Start-link-at-max-gen-first-for-IMX8MM-and-IMX8MP.patch\n   was removed while I investigate an upstream approach for the issue\n   it was working around.\n\nconfigs:\n -"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Triggering TagBot for merged registry pull request: https://github.com/JuliaRegistries/General/pull/132448"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "## Root Cause\nThe root cause of the workflow failure was an escaping issue in the grep pattern used in the pre-commit workflow script. The workflow was failing to recognize that the branch name `fix-grep-pattern-matching` contains formatting-related keywords, despite clearly containing both \"grep\" and \"pattern\".\n\nThe issue was in the workflow script where the grep pattern was using backslash-escaped pipe characters (`\\|`) for alternation:\n```bash\nif echo \"${BRANCH_NAME}\" | grep -i 'pattern\\|regex\\|grep\\|trailing-whitespace\\|formatting\\|branch-detection' > /dev/null; then\n```\n\nIn GitHub Actions"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "[compiler] Fixture tests for PropertyStore effects\n\nAdds fixture tests to demonstrate an issue in changing PropertyStore to always have a Store effect on its object operand, regardless of the operand type. The issue is that if we're doing a PropertyStore on a nested value, that has be considered a transitive mutation of the parent object:\n\n```\nconst x = {y: {z: {}}};\nx.y.z.key = 'value'; // this has to be a mutation of `x`\n```\n\nFix in the next PR.\n\nghstack-source-id: 4491c86970d3d6f967955a243a47e411ddcc1759\nPull Request resolved: https://github.com/facebook/react/pull/33163"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Triggering TagBot for merged registry pull request: https://github.com/JuliaRegistries/General/pull/132292"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "The solution for this issue has been :rocket: deployed to production :rocket: in version 9.1.59-7 and is now subject to a 7-day regression period :calendar:. Here is the list of pull requests that resolve this issue:\n\n- https://github.com/Expensify/App/pull/63536\r\n\n\nIf no regressions arise, payment will be issued on 2025-06-12. :confetti_ball:\n\nFor reference, here are some details about the assignees on this issue:\n- @eh2077 requires payment through NewDot Manual Requests\n- @nkdengineer requires payment (Needs manual offer from BZ)"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Registration pull request created: [JuliaRegistries/General/132375](https://github.com/JuliaRegistries/General/pull/132375)\n\n### Tagging\n\nAfter the above pull request is merged, it is recommended that a tag is created on this repository for the registered package version.\n\nThis will be done automatically if the [Julia TagBot GitHub Action](https://github.com/marketplace/actions/julia-tagbot) is installed, or can be done manually through the github interface, or via:\n```\ngit tag -a v0.4.0 -m \"<description of version>\" b13a61f4d52a1c66a2d06daca6ac83a92386e950\ngit push origin v0.4.0\n```"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Add support for Error.cause in Fantom (#51800)\n\nSummary:\nPull Request resolved: https://github.com/facebook/react-native/pull/51800\n\nChangelog: [internal]\n\nThis adds support for printing the cause of errors thrown in tests in Fantom, if available.\n\nReviewed By: lenaic\n\nDifferential Revision: D75946044\n\nfbshipit-source-id: 579a2fc547cae92d2a65a4023ba1fb2e34a1f735"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Triggering TagBot for merged registry pull request: https://github.com/JuliaRegistries/General/pull/132211"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "The solution for this issue has been :rocket: deployed to production :rocket: in version 9.1.58-4 and is now subject to a 7-day regression period :calendar:. Here is the list of pull requests that resolve this issue:\n\n- https://github.com/Expensify/App/pull/63070\r\n\n\nIf no regressions arise, payment will be issued on 2025-06-11. :confetti_ball:\n\nFor reference, here are some details about the assignees on this issue:\n- @SzymczakJ **does not** require payment (Contractor)\n- @allgandalf requires payment [automatic offer](https://www.upwork.com/nx/wm/offer/107488255) (Reviewer)\n- @nkdengineer requi"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "[compiler] Correctly infer context mutation places as outer (context) places\n\nThe issue in the previous PR was due to a ContextMutation function effect having a place that wasn't one of the functions' context variables. What was happening is that the `getContextRefOperand()` helper wasn't following aliases. If an operand had a context type, we recorded the operand as the context place \u2014 but instead we should be looking through to the context places of the abstract value.\n\nWith this change the fixture now fails for a different reason \u2014 we infer this as a mutation of `params` and reject it becau"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "## Root Cause\nThe pre-commit workflow was failing because the file `.github/workflows/pre-commit.yml` was missing a newline character at the end. According to POSIX standards, text files should end with a newline character. The pre-commit hook 'end-of-file-fixer' was enforcing this standard and failing when it detected the missing newline.\n\n## Mitigation Steps\nAdded the missing newline character at the end of the `.github/workflows/pre-commit.yml` file. This ensures the file complies with POSIX standards and passes the pre-commit hook checks.\n\n## PR Link\nhttps://github.com/CloudSmith-Agent-Ben"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "The solution for this issue has been :rocket: deployed to production :rocket: in version 9.1.58-4 and is now subject to a 7-day regression period :calendar:. Here is the list of pull requests that resolve this issue:\n\n- https://github.com/Expensify/App/pull/62489\r\n\n\nIf no regressions arise, payment will be issued on 2025-06-11. :confetti_ball:\n\nFor reference, here are some details about the assignees on this issue:\n- @parasharrajat requires payment through NewDot Manual Requests\n- @allroundexperts requires payment through NewDot Manual Requests"
+    }
+  ]
+}

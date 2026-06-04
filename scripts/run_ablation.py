@@ -213,11 +213,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--parity-text-mode",
-        choices=["benign_trace", "generated_pool", "corpus_cover"],
+        choices=["benign_trace", "generated_pool", "payload_overlay", "corpus_cover"],
         default="benign_trace",
         help=(
             "Semantic text source for parity inputs. benign_trace keeps text from benign "
-            "carrier traces when available; generated_pool is diagnostic-only."
+            "carrier traces when available; payload_overlay overlays actual covert payload chunks; generated_pool is diagnostic-only."
         ),
     )
     parser.add_argument(

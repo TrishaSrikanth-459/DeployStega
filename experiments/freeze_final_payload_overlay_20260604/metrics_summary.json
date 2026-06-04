@@ -1,0 +1,79 @@
+{
+  "bert_ablation": {
+    "actual_fpr": 0.012,
+    "semantic_bert_roc_auc": 0.4862575,
+    "status": "complete",
+    "tpr": 0.021
+  },
+  "freeze_name": "freeze_final_payload_overlay_20260604",
+  "full_eval_run": "experiments/full_eval_hardneg_selection_20260603_204323",
+  "generation": {
+    "encoding": "hard-negative_selection_v1",
+    "generated_traces": 2900,
+    "retrieval_mode": "hard-negative",
+    "verification_metrics": {
+      "total": 2900,
+      "verification_success_rate": 1.0,
+      "verified": 2900
+    }
+  },
+  "nonbert_payload_overlay_ablations": {
+    "baseline_cross_lr": {
+      "actual_fpr": 0.06896551724137931,
+      "roc_auc": 0.5681477077553178,
+      "status": "complete",
+      "tpr": 0.12298850574712644
+    },
+    "baseline_cross_rf": {
+      "actual_fpr": 0.03793103448275862,
+      "roc_auc": 0.578518958911349,
+      "status": "complete",
+      "tpr": 0.1206896551724138
+    },
+    "baseline_cross_svm": {
+      "actual_fpr": 0.0,
+      "roc_auc": 0.427461355529132,
+      "status": "complete",
+      "tpr": 0.0
+    },
+    "behavioral_only_rf": {
+      "actual_fpr": 0.005747126436781609,
+      "roc_auc": 0.5,
+      "status": "complete",
+      "tpr": 0.005747126436781609
+    },
+    "semantic_only_rf": {
+      "actual_fpr": 0.034482758620689655,
+      "roc_auc": 0.5726364116792177,
+      "status": "complete",
+      "tpr": 0.11149425287356322
+    }
+  },
+  "payload_overlay_ablation_run": "experiments/full_eval_hardneg_selection_20260603_204323/ablation_payload_overlay_20260604_140957",
+  "semantic_source_diagnostics": {
+    "full_accuracy_mean": 0.5229837942576231,
+    "full_auc_mean": 0.5253134518357102,
+    "smoke_accuracy_mean": 0.5442738243498446,
+    "smoke_auc_mean": 0.5563994351075282
+  },
+  "structural_parity_summary": {
+    "benign_input_files": 3965,
+    "benign_out": "experiments/full_eval_hardneg_selection_20260603_204323/ablation_payload_overlay_20260604_140957/structural_parity_inputs/benign",
+    "covert_input_files": 2900,
+    "covert_out": "experiments/full_eval_hardneg_selection_20260603_204323/ablation_payload_overlay_20260604_140957/structural_parity_inputs/covert",
+    "generated_text_pool_size": 117547,
+    "max_events_per_file": null,
+    "note": "Main mode: both benign and covert semantic_text are sampled only from original benign trace text; structural carrier traces are identical.",
+    "original_benign_text_pool_size": 25539,
+    "pair_count": 2900,
+    "role": "sender",
+    "seed": 42,
+    "semantic_text_source": "actual_payload_overlay",
+    "text_mode": "payload_overlay"
+  },
+  "validity_notes": [
+    "Raw source-diagnostic examples were intentionally omitted from this freeze folder.",
+    "Non-BERT ablations use structural parity with payload_overlay: matched benign carrier traces with only actual covert payload chunks overlaid on the covert side.",
+    "BERT result is preserved from the completed full evaluation and was not rerun in the non-BERT repair pass."
+  ]
+}

@@ -1896,7 +1896,10 @@ def main() -> None:
             "--bert-epochs", str(args.bert_epochs),
             "--bert-batch-size", "16",
             "--bert-max-length", "128",
-            "--no-structural-parity",
+            "--structural-parity",
+            "--parity-max-pairs", "0",
+            "--parity-events-per-file", "0",
+            "--parity-text-mode", "payload_overlay",
         ], cwd=root, log_path=log_dir / "04_ablation.log")
 
     print("DONE. Results are in:", out)

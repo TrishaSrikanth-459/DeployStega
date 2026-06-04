@@ -1,0 +1,29 @@
+{
+  "semantic": {
+    "kind": "dict",
+    "keys": [
+      [
+        "pair_by_type",
+        "GitHubText",
+        "mean"
+      ],
+      [
+        "pair_by_type",
+        "GitHubText",
+        "std"
+      ],
+      [
+        "pair_cos_max"
+      ],
+      [
+        "pair_cos_mean"
+      ],
+      [
+        "pair_cos_min"
+      ],
+      [
+        "pair_cos_std"
+      ]
+    ]
+  }
+}

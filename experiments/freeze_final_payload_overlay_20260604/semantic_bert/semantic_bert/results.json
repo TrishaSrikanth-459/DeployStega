@@ -1,0 +1,23 @@
+{
+  "mode": "bert",
+  "features": "semantic",
+  "classifier": "bert",
+  "bert_context": false,
+  "target_fpr": 0.05,
+  "validation_threshold": 0.9997541308403015,
+  "validation_fpr": 0.037,
+  "validation_tpr": 0.032,
+  "actual_fpr": 0.012,
+  "tpr": 0.021,
+  "epsilon": 0.559580075987987,
+  "roc_auc": 0.4862575,
+  "tp": 21.0,
+  "fp": 12.0,
+  "tn": 988.0,
+  "fn": 979.0,
+  "n_fit": 10000,
+  "n_validation": 2000,
+  "n_test": 2000,
+  "group_key": "public_artifact_key",
+  "epsilon_smoothing": 1e-06
+}

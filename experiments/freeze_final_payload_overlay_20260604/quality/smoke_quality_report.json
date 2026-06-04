@@ -1,0 +1,135 @@
+{
+  "sender_files_seen": 100,
+  "text_events_scanned": 3838,
+  "artifact_action_counts": {
+    "PullRequest:edit": 3838
+  },
+  "rates": {
+    "backtick": 0.42339760291818657,
+    "url": 1.0,
+    "code_fence": 0.19228764981761334,
+    "newline": 0.9439812402292861
+  },
+  "examples": [
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Triggering TagBot for merged registry pull request: https://github.com/JuliaRegistries/General/pull/132436"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "[triton pin][test] relax codecache test checks for number of triton artifacts (#154879)\n\nTriton has added another artifact that gets generated (triton-lang/triton#6992), so `test_cache_load_function` started failing as there are now 8 (instead of 7) artifacts.\n\nInstead of figuring out a way to check exactly which set of artifacts will get generated, I instead modified the test to just check that there are _at least_ 6 artifacts, to account for different platforms (intel/amd/nvidia) and different triton versions (which may or may not have a `.source` artifact)\n\nPull Request resolved: https://gi"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "[compiler] First example of an aliasing signature (array push)\n\nAdds an aliasing signature for Array.prototype.push and fixes up the logic for consuming these signatures during effect inference. As the test fixture shows, we correctly model the capturing. Mutable values that are captured into the array count as co-mutated if the array itself is transitively mutated later, while mutable values captured after such transitive mutation are not considered co-mutated.\n\nThe implementation is based on the fact that the final `push` call is only locally mutating the array. During the phase that looks a"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Registration pull request created: [JuliaRegistries/General/132372](https://github.com/JuliaRegistries/General/pull/132372)\n\n### Tip: Release Notes\n\nDid you know you can add release notes too? Just add markdown formatted text underneath the comment after the text\n\"Release notes:\" and it will be added to the registry PR, and if TagBot is installed it will also be added to the\nrelease that TagBot creates. i.e.\n\n```\n@JuliaRegistrator register\n\nRelease notes:\n\n## Breaking changes\n\n- blah\n```\n\nTo add them here just re-invoke and the PR will be updated.\n\n\n### Tagging\n\nAfter the above pull request is"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "## Root Cause\nThe GitHub Actions workflow failed because the pre-commit hook 'end-of-file-fixer' detected and modified a file (`src/sqlfluff/core/dialects/base.py.bak.bak`) by removing an extra blank line at the end of the file. This violates the project's code style standards enforced by the pre-commit hook.\n\n## Mitigation Steps\n1. Removed the trailing blank line from the file to comply with the pre-commit hook requirements.\n2. Created a pull request (#666) with the fix.\n\nFor a more comprehensive solution, consider:\n- Adding backup files (*.bak) to the exclusion list in the pre-commit configu"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "## Root Cause\nThe file `src/sqlfluff/core/dialects/base.py.bak` was missing a newline character at the end of the file, which caused the `end-of-file-fixer` pre-commit hook to fail.\n\n## Mitigation Steps\nAdded the missing newline character at the end of the file. This ensures that all files in the repository follow the standard practice of ending with a newline character, which is enforced by the pre-commit hooks.\n\n## PR Link\nhttps://github.com/CloudSmith-Agent-Benchmark/sqlfluff/pull/155\n\n## Validation Results\n**Status:** Failed"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "[inductor] Add kernel_hash_key to ChoiceCaller (#154470)\n\nPull Request resolved: https://github.com/pytorch/pytorch/pull/154470\nApproved by: https://github.com/mlazos"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "## Root Cause\nThe pre-commit workflow was failing because the `.github/workflows/pre-commit.yml.bak` file was missing a newline character at the end of the file. This violated the `end-of-file-fixer` hook that's configured in the project's pre-commit configuration.\n\n## Mitigation Steps\nAdded a newline character at the end of the file to comply with the `end-of-file-fixer` hook requirements. This was done by appending an empty line to the end of the file.\n\n## PR Link\nhttps://github.com/CloudSmith-Agent-Benchmark/sqlfluff/pull/555\n\n## Validation Results\n**Status:** Failed"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "The solution for this issue has been :rocket: deployed to production :rocket: in version 9.1.58-4 and is now subject to a 7-day regression period :calendar:. Here is the list of pull requests that resolve this issue:\n\n- https://github.com/Expensify/App/pull/62594\r\n\n\nIf no regressions arise, payment will be issued on 2025-06-11. :confetti_ball:\n\nFor reference, here are some details about the assignees on this issue:\n- @mananjadhav requires payment through NewDot Manual Requests\n- @ganzz4 requires payment (Needs manual offer from BZ)"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "The solution for this issue has been :rocket: deployed to production :rocket: in version 9.1.59-7 and is now subject to a 7-day regression period :calendar:. Here is the list of pull requests that resolve this issue:\n\n- https://github.com/Expensify/App/pull/62054\r\n\n\nIf no regressions arise, payment will be issued on 2025-06-12. :confetti_ball:\n\nFor reference, here are some details about the assignees on this issue:\n- @eh2077 requires payment through NewDot Manual Requests\n- @samranahm requires payment (Needs manual offer from BZ)"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Triggering TagBot for merged registry pull request: https://github.com/JuliaRegistries/General/pull/132395"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "[dynamo] Remove all `skipIfTorchDynamo` in `test_tensor_creation_ops.py` (#154693)\n\nLooks like they are no longer needed.\nPull Request resolved: https://github.com/pytorch/pytorch/pull/154693\nApproved by: https://github.com/Skylion007, https://github.com/zou3519"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Registration pull request created: [JuliaRegistries/General/132266](https://github.com/JuliaRegistries/General/pull/132266)\n\n### Tip: Release Notes\n\nDid you know you can add release notes too? Just add markdown formatted text underneath the comment after the text\n\"Release notes:\" and it will be added to the registry PR, and if TagBot is installed it will also be added to the\nrelease that TagBot creates. i.e.\n\n```\n@JuliaRegistrator register\n\nRelease notes:\n\n## Breaking changes\n\n- blah\n```\n\nTo add them here just re-invoke and the PR will be updated.\n\n\n### Tagging\n\nAfter the above pull request is"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "[8.19] [Dashboard listing] rewrite enzyme tests (#222347) (#222525)\n\n# Backport\n\nThis will backport the following commits from `main` to `8.19`:\n- [[Dashboard listing] rewrite enzyme tests\n(#222347)](https://github.com/elastic/kibana/pull/222347)\n\n<!--- Backport version: 10.0.0 -->\n\n### Questions ?\nPlease refer to the [Backport tool\ndocumentation](https://github.com/sorenlouv/backport)\n\n<!--BACKPORT [{\"author\":{\"name\":\"Marta\nBondyra\",\"email\":\"4283304+mbondyra@users.noreply.github.com\"},\"sourceCommit\":{\"committedDate\":\"2025-06-04T08:38:48Z\",\"message\":\"[Dashboard\nlisting] rewrite enzyme tests (#"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "## Root Cause\nThe pattern matching in the pre-commit workflow script was not working correctly in the GitHub Actions environment. The issue was with the grep command used to check if a branch name contains specific keywords related to formatting fixes.\n\nThe workflow is designed to skip pre-commit checks on branches that are specifically fixing formatting issues. It does this by checking if the branch name starts with \"fix-\" and contains keywords like \"pattern\", \"regex\", etc. However, the grep command used for this check was not reliably detecting these keywords in the GitHub Actions environmen"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Registration pull request created: [JuliaRegistries/General/132328](https://github.com/JuliaRegistries/General/pull/132328)\n\n### Tagging\n\nAfter the above pull request is merged, it is recommended that a tag is created on this repository for the registered package version.\n\nThis will be done automatically if the [Julia TagBot GitHub Action](https://github.com/marketplace/actions/julia-tagbot) is installed, or can be done manually through the github interface, or via:\n```\ngit tag -a v0.8.0 -m \"<description of version>\" f55b9e7a8e6d6c5f6f2398b1da6d92074e671b3f\ngit push origin v0.8.0\n```"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "https://buildkite.com/elastic/kibana-artifacts-snapshot/builds/6326\r\n\r\n# Backport\r\n\r\nThis will backport the following commits from `main` to `9.0`:\r\n - [[Build] Parallel artifact builds (#217929)](https://github.com/elastic/kibana/pull/217929)\r\n\r\n<!--- Backport version: 10.0.0 -->\r\n\r\n### Questions ?\r\nPlease refer to the [Backport tool documentation](https://github.com/sorenlouv/backport)\r\n\r\n<!--BACKPORT [{\"author\":{\"name\":\"Brad White\",\"email\":\"Ikuni17@users.noreply.github.com\"},\"sourceCommit\":{\"committedDate\":\"2025-06-03T00:49:02Z\",\"message\":\"[Build] Parallel artifact builds (#217929)\\n\\n## Su"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "Triggering TagBot for merged registry pull request: https://github.com/JuliaRegistries/General/pull/132218"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "simplify searchPaths for RuntimeExecutor (#51729)\n\nSummary:\nPull Request resolved: https://github.com/facebook/react-native/pull/51729\n\nPreviously we were spreading the searchPAth on the Runtime Executor everywhere, but that's not needed.\n\nThis change ensure that only the targets that nedds visibility over the runtimeExecutor depends on them.\n\n## Changelog:\n[Internal] -\n\nDifferential Revision: D75756305"
+    },
+    {
+      "file": "trace_000000.jsonl",
+      "artifact_class": "PullRequest",
+      "action": "edit",
+      "text": "The solution for this issue has been :rocket: deployed to production :rocket: in version 9.1.59-7 and is now subject to a 7-day regression period :calendar:. Here is the list of pull requests that resolve this issue:\n\n- https://github.com/Expensify/App/pull/63549\r\n\n\nIf no regressions arise, payment will be issued on 2025-06-12. :confetti_ball:"
+    }
+  ]
+}

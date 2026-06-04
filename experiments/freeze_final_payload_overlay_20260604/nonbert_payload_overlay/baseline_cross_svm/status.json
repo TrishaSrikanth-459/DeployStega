@@ -1,0 +1,32 @@
+{
+  "state": "complete",
+  "name": "baseline_cross_svm",
+  "features": "cross",
+  "classifier": "svm",
+  "started_unix": 1780583415.4063745,
+  "finished_unix": 1780583792.9006455,
+  "elapsed_seconds": 377.4942717552185,
+  "results": {
+    "name": "baseline_cross_svm",
+    "features": "cross",
+    "classifier": "svm",
+    "bert_context": false,
+    "epsilon": 0.0,
+    "roc_auc": 0.427461355529132,
+    "target_fpr": 0.05,
+    "validation_threshold": 0.5381654539584985,
+    "validation_fpr": 0.0024630541871921183,
+    "validation_tpr": 0.0,
+    "actual_fpr": 0.0,
+    "tpr": 0.0,
+    "tp": 0.0,
+    "fp": 0.0,
+    "tn": 870.0,
+    "fn": 870.0,
+    "feature_dim": 82,
+    "n_fit": 3248,
+    "n_validation": 812,
+    "n_test": 1740,
+    "error": ""
+  }
+}

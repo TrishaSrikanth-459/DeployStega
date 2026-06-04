@@ -1,0 +1,6 @@
+{
+  "encoding_mode": "selection",
+  "source": "Shivank-style real benign body selection; no direct LLM carrier generation",
+  "artifact_class": "PullRequest",
+  "max_secret_bytes": 80
+}

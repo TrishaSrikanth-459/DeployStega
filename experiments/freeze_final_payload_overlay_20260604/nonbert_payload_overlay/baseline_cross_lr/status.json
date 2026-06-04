@@ -1,0 +1,32 @@
+{
+  "state": "complete",
+  "name": "baseline_cross_lr",
+  "features": "cross",
+  "classifier": "logistic",
+  "started_unix": 1780583039.1120775,
+  "finished_unix": 1780583415.405316,
+  "elapsed_seconds": 376.2932391166687,
+  "results": {
+    "name": "baseline_cross_lr",
+    "features": "cross",
+    "classifier": "logistic",
+    "bert_context": false,
+    "epsilon": 0.578477903152996,
+    "roc_auc": 0.5681477077553178,
+    "target_fpr": 0.05,
+    "validation_threshold": 0.5958486036790429,
+    "validation_fpr": 0.04926108374384237,
+    "validation_tpr": 0.09852216748768473,
+    "actual_fpr": 0.06896551724137931,
+    "tpr": 0.12298850574712644,
+    "tp": 107.0,
+    "fp": 60.0,
+    "tn": 810.0,
+    "fn": 763.0,
+    "feature_dim": 82,
+    "n_fit": 3248,
+    "n_validation": 812,
+    "n_test": 1740,
+    "error": ""
+  }
+}

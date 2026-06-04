@@ -1,0 +1,1632 @@
+{
+  "accuracy_mean": 0.5229837942576231,
+  "artifact_key_counts": {
+    "benign": 924,
+    "covert": 369,
+    "overlap": 293
+  },
+  "auc_mean": 0.5253134518357102,
+  "balanced_n_per_class": 268,
+  "benign_count": 1094,
+  "covert_count": 1241,
+  "group_counts": {
+    "largest_groups": [
+      {
+        "count": 12,
+        "group": "openwrt/openwrt/PullRequest/18712"
+      },
+      {
+        "count": 10,
+        "group": "openssl/openssl/PullRequest/27732"
+      },
+      {
+        "count": 6,
+        "group": "openwrt/openwrt/PullRequest/18774"
+      },
+      {
+        "count": 6,
+        "group": "apache/hbase/PullRequest/7056"
+      },
+      {
+        "count": 4,
+        "group": "elastic/kibana/PullRequest/222266"
+      },
+      {
+        "count": 4,
+        "group": "elastic/kibana/PullRequest/222263"
+      },
+      {
+        "count": 4,
+        "group": "openwrt/openwrt/PullRequest/18849"
+      },
+      {
+        "count": 4,
+        "group": "pytorch/pytorch/PullRequest/154808"
+      },
+      {
+        "count": 4,
+        "group": "openwrt/openwrt/PullRequest/18426"
+      },
+      {
+        "count": 4,
+        "group": "pytorch/pytorch/PullRequest/154470"
+      }
+    ],
+    "unique_groups": 226
+  },
+  "length_matching": {
+    "applied": true,
+    "bins": {
+      "artifact_length|('Azure/azure-rest-api-specs/PullRequest/32212', '012-031')": {
+        "benign_available": 2,
+        "covert_available": 1,
+        "match_key": "('Azure/azure-rest-api-specs/PullRequest/32212', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('Azure/azure-rest-api-specs/PullRequest/33785', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('Azure/azure-rest-api-specs/PullRequest/33785', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('Azure/azure-rest-api-specs/PullRequest/33891', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('Azure/azure-rest-api-specs/PullRequest/33891', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('Azure/azure-rest-api-specs/PullRequest/33897', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('Azure/azure-rest-api-specs/PullRequest/33897', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('Azure/azure-rest-api-specs/PullRequest/33958', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('Azure/azure-rest-api-specs/PullRequest/33958', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('Azure/azure-rest-api-specs/PullRequest/33993', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('Azure/azure-rest-api-specs/PullRequest/33993', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('Azure/azure-rest-api-specs/PullRequest/34659', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('Azure/azure-rest-api-specs/PullRequest/34659', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('CloudSmith-Agent-Benchmark/sqlfluff/PullRequest/171', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('CloudSmith-Agent-Benchmark/sqlfluff/PullRequest/171', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('CloudSmith-Agent-Benchmark/sqlfluff/PullRequest/194', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('CloudSmith-Agent-Benchmark/sqlfluff/PullRequest/194', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('CloudSmith-Agent-Benchmark/sqlfluff/PullRequest/207', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('CloudSmith-Agent-Benchmark/sqlfluff/PullRequest/207', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('CloudSmith-Agent-Benchmark/sqlfluff/PullRequest/295', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('CloudSmith-Agent-Benchmark/sqlfluff/PullRequest/295', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('JuliaRegistries/General/PullRequest/132107', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('JuliaRegistries/General/PullRequest/132107', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('JuliaRegistries/General/PullRequest/132124', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('JuliaRegistries/General/PullRequest/132124', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('alexfalkowski/go-service/PullRequest/1656', '000-011')": {
+        "benign_available": 2,
+        "covert_available": 3,
+        "match_key": "('alexfalkowski/go-service/PullRequest/1656', '000-011')",
+        "matched": 2
+      },
+      "artifact_length|('alexfalkowski/go-service/PullRequest/1665', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('alexfalkowski/go-service/PullRequest/1665', '000-011')",
+        "matched": 1
+      },
+      "artifact_length|('alexfalkowski/go-service/PullRequest/1676', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('alexfalkowski/go-service/PullRequest/1676', '000-011')",
+        "matched": 1
+      },
+      "artifact_length|('apache/hbase/PullRequest/6974', '160-319')": {
+        "benign_available": 2,
+        "covert_available": 3,
+        "match_key": "('apache/hbase/PullRequest/6974', '160-319')",
+        "matched": 2
+      },
+      "artifact_length|('apache/hbase/PullRequest/7002', '160-319')": {
+        "benign_available": 2,
+        "covert_available": 1,
+        "match_key": "('apache/hbase/PullRequest/7002', '160-319')",
+        "matched": 1
+      },
+      "artifact_length|('apache/hbase/PullRequest/7041', '160-319')": {
+        "benign_available": 2,
+        "covert_available": 1,
+        "match_key": "('apache/hbase/PullRequest/7041', '160-319')",
+        "matched": 1
+      },
+      "artifact_length|('apache/hbase/PullRequest/7043', '160-319')": {
+        "benign_available": 1,
+        "covert_available": 5,
+        "match_key": "('apache/hbase/PullRequest/7043', '160-319')",
+        "matched": 1
+      },
+      "artifact_length|('apache/hbase/PullRequest/7044', '160-319')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('apache/hbase/PullRequest/7044', '160-319')",
+        "matched": 1
+      },
+      "artifact_length|('apache/hbase/PullRequest/7048', '160-319')": {
+        "benign_available": 2,
+        "covert_available": 1,
+        "match_key": "('apache/hbase/PullRequest/7048', '160-319')",
+        "matched": 1
+      },
+      "artifact_length|('apache/hbase/PullRequest/7052', '160-319')": {
+        "benign_available": 2,
+        "covert_available": 1,
+        "match_key": "('apache/hbase/PullRequest/7052', '160-319')",
+        "matched": 1
+      },
+      "artifact_length|('apache/hbase/PullRequest/7056', '160-319')": {
+        "benign_available": 3,
+        "covert_available": 4,
+        "match_key": "('apache/hbase/PullRequest/7056', '160-319')",
+        "matched": 3
+      },
+      "artifact_length|('apache/hbase/PullRequest/7058', '320+')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('apache/hbase/PullRequest/7058', '320+')",
+        "matched": 1
+      },
+      "artifact_length|('deepsourcestatus/test-repository/PullRequest/114202', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('deepsourcestatus/test-repository/PullRequest/114202', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/Issue/153254', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/Issue/153254', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/Issue/205589', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/Issue/205589', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/Issue/207852', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/Issue/207852', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/Issue/211516', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/Issue/211516', '000-011')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/Issue/211517', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/Issue/211517', '000-011')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/Issue/217977', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/Issue/217977', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/Issue/219601', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/Issue/219601', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/Issue/221724', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/Issue/221724', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/Issue/221760', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/Issue/221760', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/Issue/222265', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/Issue/222265', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/203255', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('elastic/kibana/PullRequest/203255', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/203260', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/203260', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/203263', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/203263', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/203265', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/203265', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/203266', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/203266', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/203266', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('elastic/kibana/PullRequest/203266', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/203274', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/203274', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/203287', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/203287', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/206171', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/206171', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/206178', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/206178', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/206179', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/206179', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/210216', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/210216', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/210216', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/210216', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/217929', '012-031')": {
+        "benign_available": 2,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/217929', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/217929', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 4,
+        "match_key": "('elastic/kibana/PullRequest/217929', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/218489', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/218489', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/218846', '012-031')": {
+        "benign_available": 2,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/218846', '012-031')",
+        "matched": 2
+      },
+      "artifact_length|('elastic/kibana/PullRequest/219072', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/219072', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/219617', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/219617', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/220338', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/220338', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/220338', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/220338', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/220514', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/220514', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/220803', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/220803', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/221084', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/221084', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/221084', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/221084', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/221237', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/221237', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/221358', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/221358', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/221358', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/221358', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/221520', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 5,
+        "match_key": "('elastic/kibana/PullRequest/221520', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/221520', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/221520', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/221870', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/221870', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/221989', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/221989', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222033', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222033', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222033', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222033', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222076', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222076', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222076', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222076', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222091', '012-031')": {
+        "benign_available": 2,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222091', '012-031')",
+        "matched": 2
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222119', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222119', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222119', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222119', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222170', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222170', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222170', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222170', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222175', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('elastic/kibana/PullRequest/222175', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222181', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222181', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222183', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222183', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222185', '012-031')": {
+        "benign_available": 2,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222185', '012-031')",
+        "matched": 2
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222213', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222213', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222213', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222213', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222238', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222238', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222248', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222248', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222263', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222263', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222263', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222263', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222266', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('elastic/kibana/PullRequest/222266', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222266', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222266', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222297', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222297', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222310', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222310', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222419', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222419', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222438', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222438', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222439', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222439', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222483', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222483', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222499', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222499', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222532', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('elastic/kibana/PullRequest/222532', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222633', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222633', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222790', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 4,
+        "match_key": "('elastic/kibana/PullRequest/222790', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('elastic/kibana/PullRequest/222790', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('elastic/kibana/PullRequest/222790', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react-native/Issue/51548', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('facebook/react-native/Issue/51548', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react-native/PullRequest/51708', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('facebook/react-native/PullRequest/51708', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react-native/PullRequest/51713', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('facebook/react-native/PullRequest/51713', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react-native/PullRequest/51730', '080-159')": {
+        "benign_available": 2,
+        "covert_available": 1,
+        "match_key": "('facebook/react-native/PullRequest/51730', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react-native/PullRequest/51731', '032-079')": {
+        "benign_available": 2,
+        "covert_available": 1,
+        "match_key": "('facebook/react-native/PullRequest/51731', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react-native/PullRequest/51738', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('facebook/react-native/PullRequest/51738', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react-native/PullRequest/51739', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('facebook/react-native/PullRequest/51739', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react-native/PullRequest/51755', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('facebook/react-native/PullRequest/51755', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react-native/PullRequest/51760', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('facebook/react-native/PullRequest/51760', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33113', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 8,
+        "match_key": "('facebook/react/PullRequest/33113', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33114', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 4,
+        "match_key": "('facebook/react/PullRequest/33114', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33157', '160-319')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('facebook/react/PullRequest/33157', '160-319')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33163', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 9,
+        "match_key": "('facebook/react/PullRequest/33163', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33164', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 10,
+        "match_key": "('facebook/react/PullRequest/33164', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33178', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 14,
+        "match_key": "('facebook/react/PullRequest/33178', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33179', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('facebook/react/PullRequest/33179', '000-011')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33180', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 6,
+        "match_key": "('facebook/react/PullRequest/33180', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33346', '160-319')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('facebook/react/PullRequest/33346', '160-319')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33350', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('facebook/react/PullRequest/33350', '000-011')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33363', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('facebook/react/PullRequest/33363', '000-011')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33364', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('facebook/react/PullRequest/33364', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33365', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 12,
+        "match_key": "('facebook/react/PullRequest/33365', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33369', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 4,
+        "match_key": "('facebook/react/PullRequest/33369', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33370', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 7,
+        "match_key": "('facebook/react/PullRequest/33370', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33371', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 4,
+        "match_key": "('facebook/react/PullRequest/33371', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('facebook/react/PullRequest/33377', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('facebook/react/PullRequest/33377', '000-011')",
+        "matched": 1
+      },
+      "artifact_length|('facebookincubator/velox/Issue/13260', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('facebookincubator/velox/Issue/13260', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('nodejs/node/Issue/58208', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('nodejs/node/Issue/58208', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('nodejs/node/PullRequest/58404', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('nodejs/node/PullRequest/58404', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('nodejs/node/PullRequest/58507', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 5,
+        "match_key": "('nodejs/node/PullRequest/58507', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('nodejs/node/PullRequest/58512', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 5,
+        "match_key": "('nodejs/node/PullRequest/58512', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('nodejs/node/PullRequest/58518', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 4,
+        "match_key": "('nodejs/node/PullRequest/58518', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('nodejs/node/PullRequest/58524', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 5,
+        "match_key": "('nodejs/node/PullRequest/58524', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('nodejs/node/PullRequest/58527', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('nodejs/node/PullRequest/58527', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('openssl/openssl/PullRequest/27581', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('openssl/openssl/PullRequest/27581', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openssl/openssl/PullRequest/27656', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openssl/openssl/PullRequest/27656', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openssl/openssl/PullRequest/27659', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openssl/openssl/PullRequest/27659', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openssl/openssl/PullRequest/27673', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('openssl/openssl/PullRequest/27673', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('openssl/openssl/PullRequest/27692', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 5,
+        "match_key": "('openssl/openssl/PullRequest/27692', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openssl/openssl/PullRequest/27732', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 6,
+        "match_key": "('openssl/openssl/PullRequest/27732', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openssl/openssl/PullRequest/27732', '032-079')": {
+        "benign_available": 4,
+        "covert_available": 6,
+        "match_key": "('openssl/openssl/PullRequest/27732', '032-079')",
+        "matched": 4
+      },
+      "artifact_length|('openssl/openssl/PullRequest/27734', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openssl/openssl/PullRequest/27734', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/Issue/16684', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openwrt/openwrt/Issue/16684', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/Issue/18410', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openwrt/openwrt/Issue/18410', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/Issue/18690', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openwrt/openwrt/Issue/18690', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/Issue/9555', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openwrt/openwrt/Issue/9555', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/16967', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openwrt/openwrt/PullRequest/16967', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18426', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 13,
+        "match_key": "('openwrt/openwrt/PullRequest/18426', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18426', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 6,
+        "match_key": "('openwrt/openwrt/PullRequest/18426', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18712', '012-031')": {
+        "benign_available": 2,
+        "covert_available": 22,
+        "match_key": "('openwrt/openwrt/PullRequest/18712', '012-031')",
+        "matched": 2
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18712', '032-079')": {
+        "benign_available": 3,
+        "covert_available": 21,
+        "match_key": "('openwrt/openwrt/PullRequest/18712', '032-079')",
+        "matched": 3
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18712', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 10,
+        "match_key": "('openwrt/openwrt/PullRequest/18712', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18732', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 4,
+        "match_key": "('openwrt/openwrt/PullRequest/18732', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18774', '012-031')": {
+        "benign_available": 2,
+        "covert_available": 2,
+        "match_key": "('openwrt/openwrt/PullRequest/18774', '012-031')",
+        "matched": 2
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18774', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('openwrt/openwrt/PullRequest/18774', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18825', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('openwrt/openwrt/PullRequest/18825', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18849', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openwrt/openwrt/PullRequest/18849', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18849', '032-079')": {
+        "benign_available": 3,
+        "covert_available": 1,
+        "match_key": "('openwrt/openwrt/PullRequest/18849', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18952', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 10,
+        "match_key": "('openwrt/openwrt/PullRequest/18952', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18954', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('openwrt/openwrt/PullRequest/18954', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18980', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openwrt/openwrt/PullRequest/18980', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/18988', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 6,
+        "match_key": "('openwrt/openwrt/PullRequest/18988', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openwrt/openwrt/PullRequest/19020', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('openwrt/openwrt/PullRequest/19020', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('openxla/xla/PullRequest/26629', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openxla/xla/PullRequest/26629', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('openxla/xla/PullRequest/26629', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openxla/xla/PullRequest/26629', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('openxla/xla/PullRequest/27153', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openxla/xla/PullRequest/27153', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('openxla/xla/PullRequest/27271', '320+')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('openxla/xla/PullRequest/27271', '320+')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/Issue/146956', '160-319')": {
+        "benign_available": 2,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/Issue/146956', '160-319')",
+        "matched": 2
+      },
+      "artifact_length|('pytorch/pytorch/Issue/149662', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/Issue/149662', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/Issue/149982', '160-319')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/Issue/149982', '160-319')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/Issue/152425', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/Issue/152425', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/Issue/152566', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/Issue/152566', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/Issue/153077', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/Issue/153077', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/Issue/153903', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/Issue/153903', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/Issue/154432', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/Issue/154432', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/Issue/154642', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/Issue/154642', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/Issue/154655', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/Issue/154655', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/Issue/154741', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/Issue/154741', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/Issue/154895', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/Issue/154895', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/134592', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/134592', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/143964', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 4,
+        "match_key": "('pytorch/pytorch/PullRequest/143964', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/149692', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/149692', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/150106', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/150106', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/150789', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/150789', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/150979', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/150979', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/151225', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/151225', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/151473', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/151473', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/152708', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/152708', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/153723', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/153723', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/153730', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/153730', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154110', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154110', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154110', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154110', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154165', '032-079')": {
+        "benign_available": 2,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154165', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154421', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154421', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154470', '012-031')": {
+        "benign_available": 2,
+        "covert_available": 3,
+        "match_key": "('pytorch/pytorch/PullRequest/154470', '012-031')",
+        "matched": 2
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154533', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154533', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154568', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154568', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154572', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154572', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154656', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154656', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154660', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154660', '000-011')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154662', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154662', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154693', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154693', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154740', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154740', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154752', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154752', '000-011')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154764', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154764', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154764', '080-159')": {
+        "benign_available": 2,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154764', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154780', '012-031')": {
+        "benign_available": 2,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154780', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154786', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154786', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154795', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154795', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154796', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154796', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154797', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154797', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154798', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154798', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154802', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 5,
+        "match_key": "('pytorch/pytorch/PullRequest/154802', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154805', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154805', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154806', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154806', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154808', '012-031')": {
+        "benign_available": 2,
+        "covert_available": 3,
+        "match_key": "('pytorch/pytorch/PullRequest/154808', '012-031')",
+        "matched": 2
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154809', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154809', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154814', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154814', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154815', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154815', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154817', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154817', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154818', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154818', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154822', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154822', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154823', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154823', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154825', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154825', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154829', '012-031')": {
+        "benign_available": 2,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154829', '012-031')",
+        "matched": 2
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154837', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('pytorch/pytorch/PullRequest/154837', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154838', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('pytorch/pytorch/PullRequest/154838', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154848', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154848', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154857', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154857', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154885', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154885', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154891', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('pytorch/pytorch/PullRequest/154891', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154894', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 3,
+        "match_key": "('pytorch/pytorch/PullRequest/154894', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154935', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154935', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154946', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154946', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/154985', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/154985', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/155002', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/155002', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/155008', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/155008', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/155132', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/155132', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('pytorch/pytorch/PullRequest/155150', '032-079')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('pytorch/pytorch/PullRequest/155150', '032-079')",
+        "matched": 1
+      },
+      "artifact_length|('stdlib-js/stdlib/Issue/863', '080-159')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('stdlib-js/stdlib/Issue/863', '080-159')",
+        "matched": 1
+      },
+      "artifact_length|('stdlib-js/stdlib/PullRequest/5754', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('stdlib-js/stdlib/PullRequest/5754', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('stdlib-js/stdlib/PullRequest/6784', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('stdlib-js/stdlib/PullRequest/6784', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('stdlib-js/stdlib/PullRequest/6792', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('stdlib-js/stdlib/PullRequest/6792', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('stdlib-js/stdlib/PullRequest/6822', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('stdlib-js/stdlib/PullRequest/6822', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('stdlib-js/stdlib/PullRequest/6879', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('stdlib-js/stdlib/PullRequest/6879', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('stdlib-js/stdlib/PullRequest/6880', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('stdlib-js/stdlib/PullRequest/6880', '000-011')",
+        "matched": 1
+      },
+      "artifact_length|('stdlib-js/stdlib/PullRequest/6881', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('stdlib-js/stdlib/PullRequest/6881', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('stdlib-js/stdlib/PullRequest/7131', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 2,
+        "match_key": "('stdlib-js/stdlib/PullRequest/7131', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('stdlib-js/stdlib/PullRequest/7150', '012-031')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('stdlib-js/stdlib/PullRequest/7150', '012-031')",
+        "matched": 1
+      },
+      "artifact_length|('stdlib-js/stdlib/PullRequest/7151', '000-011')": {
+        "benign_available": 1,
+        "covert_available": 1,
+        "match_key": "('stdlib-js/stdlib/PullRequest/7151', '000-011')",
+        "matched": 1
+      }
+    },
+    "raw_word_bins": {
+      "benign": {
+        "000-011": 79,
+        "012-031": 367,
+        "032-079": 353,
+        "080-159": 160,
+        "160-319": 121,
+        "320+": 14
+      },
+      "covert": {
+        "000-011": 75,
+        "012-031": 465,
+        "032-079": 386,
+        "080-159": 204,
+        "160-319": 101,
+        "320+": 10
+      }
+    }
+  },
+  "matching_policy": "Match benign/covert records by public artifact identifier and word-count bin before TF-IDF; fallback to repo+length, then length-only if tiny smoke lacks exact overlap",
+  "mode": "tfidf_source_diagnostic_grouped_by_public_artifact",
+  "normalization": "normalize_semantic_text_for_detection",
+  "repo_counts": {
+    "benign": 45,
+    "covert": 16,
+    "overlap": 16
+  },
+  "runs": [
+    {
+      "accuracy": 0.5271739130434783,
+      "auc": 0.5145321361058601,
+      "repeat": 0,
+      "test_groups": 80,
+      "train_groups": 146
+    },
+    {
+      "accuracy": 0.5659340659340659,
+      "auc": 0.5618282816085014,
+      "repeat": 1,
+      "test_groups": 80,
+      "train_groups": 146
+    },
+    {
+      "accuracy": 0.5364583333333334,
+      "auc": 0.561252170138889,
+      "repeat": 2,
+      "test_groups": 80,
+      "train_groups": 146
+    },
+    {
+      "accuracy": 0.4801980198019802,
+      "auc": 0.489804921086168,
+      "repeat": 3,
+      "test_groups": 80,
+      "train_groups": 146
+    },
+    {
+      "accuracy": 0.5051546391752577,
+      "auc": 0.4991497502391328,
+      "repeat": 4,
+      "test_groups": 80,
+      "train_groups": 146
+    }
+  ],
+  "skipped": false,
+  "source_file_counts": {
+    "benign": 100,
+    "covert": 317
+  },
+  "split_policy": "GroupShuffleSplit by public artifact key (fallback source file); no public artifact appears in both train and test",
+  "support": "PullRequest/Issue edit text only"
+}

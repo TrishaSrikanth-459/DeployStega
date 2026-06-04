@@ -1,0 +1,32 @@
+{
+  "state": "complete",
+  "name": "semantic_only_rf",
+  "features": "semantic",
+  "classifier": "rf",
+  "started_unix": 1780582287.477932,
+  "finished_unix": 1780582657.556258,
+  "elapsed_seconds": 370.07832622528076,
+  "results": {
+    "name": "semantic_only_rf",
+    "features": "semantic",
+    "classifier": "rf",
+    "bert_context": false,
+    "epsilon": 1.1734935662936625,
+    "roc_auc": 0.5726364116792177,
+    "target_fpr": 0.05,
+    "validation_threshold": 0.5472063492063494,
+    "validation_fpr": 0.029556650246305417,
+    "validation_tpr": 0.09113300492610837,
+    "actual_fpr": 0.034482758620689655,
+    "tpr": 0.11149425287356322,
+    "tp": 97.0,
+    "fp": 30.0,
+    "tn": 840.0,
+    "fn": 773.0,
+    "feature_dim": 6,
+    "n_fit": 3248,
+    "n_validation": 812,
+    "n_test": 1740,
+    "error": ""
+  }
+}

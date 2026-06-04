@@ -1,0 +1,180 @@
+{
+  "f_artifact_revisit": {
+    "kind": "tuple",
+    "tuple_len": 1
+  },
+  "f_event_type_frequency": {
+    "kind": "dict",
+    "keys": [
+      [
+        "Commit"
+      ],
+      [
+        "GitTag"
+      ],
+      [
+        "Issue"
+      ],
+      [
+        "PullRequest"
+      ],
+      [
+        "Repository"
+      ]
+    ]
+  },
+  "faccess_transition_matrix": {
+    "kind": "dict",
+    "keys": [
+      [
+        "Commit",
+        "Commit"
+      ],
+      [
+        "Commit",
+        "Issue"
+      ],
+      [
+        "Commit",
+        "PullRequest"
+      ],
+      [
+        "Commit",
+        "Repository"
+      ],
+      [
+        "GitTag",
+        "Repository"
+      ],
+      [
+        "Issue",
+        "Commit"
+      ],
+      [
+        "Issue",
+        "Issue"
+      ],
+      [
+        "Issue",
+        "PullRequest"
+      ],
+      [
+        "Issue",
+        "Repository"
+      ],
+      [
+        "PullRequest",
+        "Commit"
+      ],
+      [
+        "PullRequest",
+        "Issue"
+      ],
+      [
+        "PullRequest",
+        "PullRequest"
+      ],
+      [
+        "PullRequest",
+        "Repository"
+      ],
+      [
+        "Repository",
+        "Commit"
+      ],
+      [
+        "Repository",
+        "GitTag"
+      ],
+      [
+        "Repository",
+        "Issue"
+      ],
+      [
+        "Repository",
+        "PullRequest"
+      ],
+      [
+        "Repository",
+        "Repository"
+      ]
+    ]
+  },
+  "fr_identifier_concentration": {
+    "kind": "dict",
+    "keys": [
+      [
+        "hhi"
+      ],
+      [
+        "normalized_entropy"
+      ],
+      [
+        "num_unique_artifacts"
+      ],
+      [
+        "total_events"
+      ]
+    ]
+  },
+  "fr_role_asymmetry": {
+    "kind": "dict",
+    "keys": [
+      [
+        "num_classes"
+      ],
+      [
+        "receiver_total"
+      ],
+      [
+        "sender_total"
+      ],
+      [
+        "tvd"
+      ]
+    ]
+  },
+  "fr_shared_access_overlap": {
+    "kind": "dict",
+    "keys": [
+      [
+        "jaccard"
+      ],
+      [
+        "receiver_unique"
+      ],
+      [
+        "sender_unique"
+      ],
+      [
+        "shared"
+      ],
+      [
+        "union"
+      ]
+    ]
+  },
+  "fr_shared_access_topology": {
+    "kind": "dict",
+    "keys": [
+      [
+        "receiver_only_fraction"
+      ],
+      [
+        "sender_only_fraction"
+      ],
+      [
+        "shared_fraction"
+      ],
+      [
+        "total_unique_artifacts"
+      ]
+    ]
+  },
+  "fsession_length": {
+    "kind": "numeric"
+  },
+  "ft_intra_user_timing": {
+    "kind": "numeric"
+  }
+}

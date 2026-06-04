@@ -1,0 +1,32 @@
+{
+  "state": "complete",
+  "name": "semantic_bert",
+  "features": "semantic",
+  "classifier": "bert",
+  "started_unix": 1780519524.4029057,
+  "finished_unix": 1780545908.9138925,
+  "elapsed_seconds": 26384.510987520218,
+  "results": {
+    "name": "semantic_bert",
+    "features": "semantic",
+    "classifier": "bert",
+    "bert_context": false,
+    "epsilon": 0.559580075987987,
+    "roc_auc": 0.4862575,
+    "target_fpr": 0.05,
+    "validation_threshold": 0.9997541308403015,
+    "validation_fpr": 0.037,
+    "validation_tpr": 0.032,
+    "actual_fpr": 0.012,
+    "tpr": 0.021,
+    "tp": 21.0,
+    "fp": 12.0,
+    "tn": 988.0,
+    "fn": 979.0,
+    "feature_dim": "",
+    "n_fit": 10000,
+    "n_validation": 2000,
+    "n_test": 2000,
+    "error": ""
+  }
+}
