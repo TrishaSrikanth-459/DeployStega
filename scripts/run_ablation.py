@@ -530,19 +530,30 @@ def main() -> None:
         except Exception as err:
             print(f"Error in {cfg['name']}: {err}")
             out_dir.mkdir(parents=True, exist_ok=True)
+            error_payload = {
+                "name": cfg["name"],
+                "features": cfg["features"],
+                "classifier": cfg["classifier"],
+                "bert_context": bool(cfg.get("bert_context", False)),
+                "error": str(err),
+            }
             with open(out_dir / "error.json", "w", encoding="utf-8") as f:
-                json.dump(
-                    {
-                        "name": cfg["name"],
-                        "features": cfg["features"],
-                        "classifier": cfg["classifier"],
-                        "bert_context": bool(cfg.get("bert_context", False)),
-                        "error": str(err),
-                    },
-                    f,
-                    indent=2,
-                )
+                json.dump(error_payload, f, indent=2)
+            write_status(
+                status_path,
+                {
+                    "state": "failed",
+                    "name": cfg["name"],
+                    "features": cfg["features"],
+                    "classifier": cfg["classifier"],
+                    "started_unix": started_at,
+                    "finished_unix": time.time(),
+                    "elapsed_seconds": time.time() - started_at,
+                    "error": str(err),
+                },
+            )
             summary.append(make_error_row(cfg, err))
+            write_summary_files(output_root, summary)
 
     csv_path = output_root / "ablation_summary.csv"
     fieldnames = [

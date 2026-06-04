@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import csv
 import functools
+import hashlib
 import importlib.util
 import json
 import math
@@ -164,19 +165,29 @@ SEMANTIC_MODULE = load_semantic_module()
 # ----------------------------------------------------------------------
 # Semantic extractor wrapper around init-code/code.py
 # ----------------------------------------------------------------------
+_SEMANTIC_PPL_CACHE: Dict[str, float] = {}
+_SEMANTIC_NTOK_CACHE: Dict[str, int] = {}
+_SEMANTIC_KL_CACHE: Dict[str, float] = {}
+_SEMANTIC_EMB_CACHE: Dict[str, np.ndarray] = {}
+
+
 class SemanticFeatureExtractor(FeatureExtractor):
     """
     Adapter that computes semantic features from InteractionEvent.semantic_content
     using the functions in init-code/code.py.
     """
 
-    __slots__ = ("_cfg",)
+    __slots__ = ("_cfg", "_ppl_cache", "_ntok_cache", "_kl_cache", "_emb_cache")
 
     def __init__(self):
         cfg = SEMANTIC_MODULE.Config()
         # Keep runtime somewhat sane for dataset-level extraction.
         cfg.pair_samples_per_type = min(getattr(cfg, "pair_samples_per_type", 100000), 2000)
         self._cfg = cfg
+        self._ppl_cache = _SEMANTIC_PPL_CACHE
+        self._ntok_cache = _SEMANTIC_NTOK_CACHE
+        self._kl_cache = _SEMANTIC_KL_CACHE
+        self._emb_cache = _SEMANTIC_EMB_CACHE
 
     @property
     def name(self) -> str:
@@ -234,6 +245,68 @@ class SemanticFeatureExtractor(FeatureExtractor):
             "pair_by_type": {},
         }
 
+    def _fast_hash_embedding(self, text: str, dim: int = 128) -> np.ndarray:
+        vec = np.zeros(dim, dtype=np.float32)
+        tokens = normalize_semantic_text_for_detection(text).split()
+        if not tokens:
+            return vec
+        for token in tokens:
+            digest = hashlib.blake2b(token.encode("utf-8"), digest_size=8).digest()
+            raw = int.from_bytes(digest, "little")
+            idx = raw % dim
+            sign = 1.0 if ((raw >> 8) & 1) else -1.0
+            vec[idx] += sign
+        norm = float(np.linalg.norm(vec))
+        if norm > 0.0:
+            vec /= norm
+        return vec
+
+    def _cached_semantic_arrays(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        texts = df["text"].tolist()
+        unique_texts = list(dict.fromkeys(texts))
+
+        skip_lm = os.environ.get("STEGO_PRECLASSIFIER_NORMALIZATION", "").strip().lower() == "drop_lm_length"
+        if skip_lm:
+            for text in unique_texts:
+                self._ppl_cache.setdefault(text, 0.0)
+                self._ntok_cache.setdefault(text, 0)
+                self._kl_cache.setdefault(text, 0.0)
+        else:
+            missing_lm = [text for text in unique_texts if text not in self._ppl_cache or text not in self._ntok_cache]
+            if missing_lm:
+                missing_df = pd.DataFrame({"id": [f"cache:{i}" for i in range(len(missing_lm))], "type": "cached", "text": missing_lm})
+                ppls, ntoks = SEMANTIC_MODULE.compute_ppl(missing_df, self._cfg)
+                for text, ppl, ntok in zip(missing_lm, ppls, ntoks):
+                    self._ppl_cache[text] = float(ppl)
+                    self._ntok_cache[text] = int(ntok)
+
+            missing_kl = [text for text in unique_texts if text not in self._kl_cache]
+            if missing_kl:
+                missing_df = pd.DataFrame({"id": [f"cache:{i}" for i in range(len(missing_kl))], "type": "cached", "text": missing_kl})
+                kls = SEMANTIC_MODULE.compute_kl(missing_df, self._cfg)
+                for text, kl in zip(missing_kl, kls):
+                    self._kl_cache[text] = float(kl)
+
+        missing_emb = [text for text in unique_texts if text not in self._emb_cache]
+        if missing_emb:
+            if skip_lm:
+                # In normalized mode, raw LM/length features are dropped before
+                # training. Use a fast lexical semantic sketch for retained pair
+                # distance features instead of spending hours on per-file encodes.
+                for text in missing_emb:
+                    self._emb_cache[text] = self._fast_hash_embedding(text)
+            else:
+                missing_df = pd.DataFrame({"id": [f"cache:{i}" for i in range(len(missing_emb))], "type": "cached", "text": missing_emb})
+                embs = SEMANTIC_MODULE.compute_embeddings(missing_df, self._cfg)
+                for text, emb in zip(missing_emb, embs):
+                    self._emb_cache[text] = np.asarray(emb, dtype=np.float32)
+
+        ppls = np.array([self._ppl_cache[text] for text in texts], dtype=np.float64)
+        ntoks = np.array([self._ntok_cache[text] for text in texts], dtype=np.int32)
+        kls = np.array([self._kl_cache[text] for text in texts], dtype=np.float64)
+        embs = np.vstack([self._emb_cache[text] for text in texts]).astype(np.float32)
+        return ppls, ntoks, kls, embs
+
     def extract(self, dataset: BenignDataset) -> Tuple[Any, ...]:
         df = self._dataset_to_dataframe(dataset)
         if df.empty:
@@ -241,9 +314,7 @@ class SemanticFeatureExtractor(FeatureExtractor):
 
         char_lengths = df["text"].str.len().to_numpy(dtype=float)
 
-        ppls, ntoks = SEMANTIC_MODULE.compute_ppl(df, self._cfg)
-        kls = SEMANTIC_MODULE.compute_kl(df, self._cfg)
-        embs = SEMANTIC_MODULE.compute_embeddings(df, self._cfg)
+        ppls, ntoks, kls, embs = self._cached_semantic_arrays(df)
         pair_df = SEMANTIC_MODULE.sample_pair_distances(df, embs, self._cfg)
 
         features: Dict[str, Any] = {
@@ -685,8 +756,12 @@ def normalize_routing_record(obj: Dict[str, Any], filepath: Path, lineno: int) -
     if not isinstance(obj, dict):
         raise TypeError(f"JSONL line {lineno} in {filepath} must be an object")
 
-    # Benign traces can start with lightweight metadata/header rows like {"repo": [...]}.
-    if "epoch" not in obj and "identifier" not in obj and "url" not in obj:
+    # Traces can start with lightweight metadata/header rows that carry run
+    # metadata (repo, role, experiment_id, epoch) but are not routing events.
+    # Keep strict validation for event-like rows, but skip headers so one
+    # metadata line does not drop the whole file from engineered ablations.
+    event_markers = ("url", "identifier", "artifact_class", "artifactClass", "action", "action_type", "actionType", "text", "semantic_text")
+    if not any(key in obj for key in event_markers):
         return None
 
     role = str(obj.get("role") or "user").strip().lower()

@@ -28,6 +28,33 @@ class Config:
     device: str = "cuda" if torch.cuda.is_available() else "cpu"
 
 
+_LM_COMPONENT_CACHE = {}
+_EMBEDDING_MODEL_CACHE = {}
+
+
+def _get_lm_components(cfg: Config):
+    key = (cfg.lm_name, cfg.device)
+    cached = _LM_COMPONENT_CACHE.get(key)
+    if cached is None:
+        tok = AutoTokenizer.from_pretrained(cfg.lm_name)
+        if tok.pad_token is None:
+            tok.pad_token = tok.eos_token
+        lm = AutoModelForCausalLM.from_pretrained(cfg.lm_name).to(cfg.device)
+        lm.eval()
+        cached = (tok, lm)
+        _LM_COMPONENT_CACHE[key] = cached
+    return cached
+
+
+def _get_embedding_model(cfg: Config):
+    key = (cfg.emb_name, cfg.device)
+    model = _EMBEDDING_MODEL_CACHE.get(key)
+    if model is None:
+        model = SentenceTransformer(cfg.emb_name, device=cfg.device)
+        _EMBEDDING_MODEL_CACHE[key] = model
+    return model
+
+
 def load_jsonl(path: str, max_chars: int) -> pd.DataFrame:
     rows = []
     with open(path, "r", encoding="utf-8") as f:
@@ -45,11 +72,7 @@ def load_jsonl(path: str, max_chars: int) -> pd.DataFrame:
 
 
 def compute_ppl(df: pd.DataFrame, cfg: Config) -> Tuple[np.ndarray, np.ndarray]:
-    tok = AutoTokenizer.from_pretrained(cfg.lm_name)
-    if tok.pad_token is None:
-        tok.pad_token = tok.eos_token
-    lm = AutoModelForCausalLM.from_pretrained(cfg.lm_name).to(cfg.device)
-    lm.eval()
+    tok, lm = _get_lm_components(cfg)
 
     ppls = np.zeros(len(df), dtype=np.float64)
     ntoks = np.zeros(len(df), dtype=np.int32)
@@ -100,11 +123,7 @@ def next_token_dist(lm, tok, texts: List[str], prefix_tokens: int, context: str,
 
 
 def compute_kl(df: pd.DataFrame, cfg: Config) -> np.ndarray:
-    tok = AutoTokenizer.from_pretrained(cfg.lm_name)
-    if tok.pad_token is None:
-        tok.pad_token = tok.eos_token
-    lm = AutoModelForCausalLM.from_pretrained(cfg.lm_name).to(cfg.device)
-    lm.eval()
+    tok, lm = _get_lm_components(cfg)
     C0 = ""
     C1 = "Text" # Text from github artifact
     kls = np.zeros(len(df), dtype=np.float64)
@@ -122,7 +141,7 @@ def compute_kl(df: pd.DataFrame, cfg: Config) -> np.ndarray:
 
 
 def compute_embeddings(df: pd.DataFrame, cfg: Config) -> np.ndarray:
-    model = SentenceTransformer(cfg.emb_name, device=cfg.device)
+    model = _get_embedding_model(cfg)
     texts = df["text"].tolist()
     embs = model.encode(texts, batch_size=cfg.batch_size_emb, show_progress_bar=True,normalize_embeddings=True, )
     return np.asarray(embs, dtype=np.float32)
