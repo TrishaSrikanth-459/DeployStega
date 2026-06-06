@@ -1,0 +1,23 @@
+{
+  "command": "adversary",
+  "benign_dir": "benign_traces",
+  "covert_dir": "experiments/full_eval_hardneg_selection_20260603_204323/covert_traces_full/sender",
+  "output_dir": "experiments/baseline_tests_freeze_20260604_155107/ts_cnn_adversary",
+  "target_fpr": 0.05,
+  "test_size": 0.3,
+  "validation_size": 0.2,
+  "seed": 42,
+  "workers": 1,
+  "no_progress": false,
+  "user_key": "role",
+  "group_key": "user_key",
+  "epsilon_smoothing": 1e-06,
+  "manifest": "experiments/experiment_manifest.json",
+  "smoke": false,
+  "max_samples": 10000,
+  "tscnn_epochs": 5,
+  "tscnn_batch_size": 32,
+  "tscnn_max_length": 128,
+  "tscnn_embed_dim": 128,
+  "tscnn_num_filters": 64
+}

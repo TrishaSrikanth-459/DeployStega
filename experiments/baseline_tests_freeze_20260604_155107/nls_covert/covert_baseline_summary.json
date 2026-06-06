@@ -1,0 +1,10 @@
+{
+  "baseline": "NLS_HuffmanGPT2",
+  "note": "Swap covert encoder; routing/behavioral structure is identical to our system",
+  "epsilon": 13.81321006327964,
+  "roc_auc": 1.0,
+  "actual_fpr": 0.0,
+  "tpr": 0.9977011494252873,
+  "features": "cross",
+  "classifier": "rf"
+}
