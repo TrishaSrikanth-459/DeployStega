@@ -79,6 +79,15 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--epoch-duration-seconds", type=float, default=86400.0, help="Epoch width used only when input events lack timestamps")
     parser.add_argument("--event-spacing-seconds", type=float, default=0.001, help="Tie-break spacing used only for synthesized timestamps")
     parser.add_argument(
+        "--interaction-shard-max-bytes",
+        type=int,
+        default=0,
+        help=(
+            "Optional max bytes per aggregate interaction shard. When positive, "
+            "interaction_dataset.jsonl is written as interaction_dataset_shards/*.jsonl."
+        ),
+    )
+    parser.add_argument(
         "--split-fracs",
         default="",
         help='Optional train/validation/test fractions, e.g. "0.7,0.15,0.15". Stored in dataset_index.json only.',
@@ -513,6 +522,8 @@ def _write_release(
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     interaction_path = out_dir / "interaction_dataset.jsonl"
+    interaction_shard_max_bytes = int(source_args.get("interaction_shard_max_bytes") or 0)
+    interaction_shard_dir = out_dir / "interaction_dataset_shards"
     index_path = out_dir / "dataset_index.json"
     eval_dirs = {
         "benign": out_dir / "benign_traces",
@@ -524,7 +535,41 @@ def _write_release(
     if receiver_traces:
         receiver_dir.mkdir(parents=True, exist_ok=True)
 
-    with interaction_path.open("w", encoding="utf-8") as f:
+    interaction_files: List[str] = []
+    interaction_file = None
+    interaction_shard_index = 0
+    interaction_shard_bytes = 0
+
+    def _open_interaction_file():
+        nonlocal interaction_file, interaction_shard_index, interaction_shard_bytes
+        if interaction_shard_max_bytes > 0:
+            interaction_shard_dir.mkdir(parents=True, exist_ok=True)
+            shard_path = interaction_shard_dir / f"interaction_dataset_{interaction_shard_index:05d}.jsonl"
+            interaction_files.append(shard_path.relative_to(out_dir).as_posix())
+            interaction_file = shard_path.open("w", encoding="utf-8")
+            interaction_shard_index += 1
+            interaction_shard_bytes = 0
+        else:
+            interaction_files.append(interaction_path.relative_to(out_dir).as_posix())
+            interaction_file = interaction_path.open("w", encoding="utf-8")
+
+    def _write_interaction_line(line: str) -> None:
+        nonlocal interaction_file, interaction_shard_bytes
+        encoded_len = len(line.encode("utf-8"))
+        if interaction_file is None:
+            _open_interaction_file()
+        elif (
+            interaction_shard_max_bytes > 0
+            and interaction_shard_bytes > 0
+            and interaction_shard_bytes + encoded_len > interaction_shard_max_bytes
+        ):
+            interaction_file.close()
+            _open_interaction_file()
+        assert interaction_file is not None
+        interaction_file.write(line)
+        interaction_shard_bytes += encoded_len
+
+    try:
         for user_index, trace in enumerate(traces):
             row: Dict[str, Any] = {
                 "user_index": user_index,
@@ -535,12 +580,15 @@ def _write_release(
             split = split_assignments.get(trace.trace_id)
             if split is not None:
                 row["split"] = split
-            f.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+            _write_interaction_line(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
 
             eval_path = eval_dirs[trace.label] / f"{trace.trace_id}.jsonl"
             with eval_path.open("w", encoding="utf-8") as ef:
                 for record in trace.eval_records:
                     ef.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
+    finally:
+        if interaction_file is not None:
+            interaction_file.close()
 
     for receiver_trace in receiver_traces:
         receiver_path = receiver_dir / f"{receiver_trace.trace_id}.jsonl"
@@ -592,9 +640,12 @@ def _write_release(
     output_files = {
         "benign_traces": "benign_traces/*.jsonl",
         "covert_traces": "covert_traces/*.jsonl",
-        "interaction_dataset": "interaction_dataset.jsonl",
         "dataset_index": "dataset_index.json",
     }
+    if interaction_shard_max_bytes > 0:
+        output_files["interaction_dataset_shards"] = "interaction_dataset_shards/*.jsonl"
+    else:
+        output_files["interaction_dataset"] = "interaction_dataset.jsonl"
     if receiver_traces:
         output_files["receiver_traces"] = "receiver_traces/*.jsonl"
 
@@ -621,6 +672,7 @@ def _write_release(
         "num_users": len(traces),
         "num_traces": len(traces),
         "num_events": sum(len(trace.events) for trace in traces),
+        "interaction_files": interaction_files,
         "label_counts": dict(label_counts),
         "user_labels": user_labels,
         "label_schema": LABEL_SCHEMA,
@@ -721,6 +773,7 @@ def export_open_dataset(args: argparse.Namespace) -> Dict[str, Any]:
         "epoch_origin_unix": args.epoch_origin_unix,
         "epoch_duration_seconds": args.epoch_duration_seconds,
         "event_spacing_seconds": args.event_spacing_seconds,
+        "interaction_shard_max_bytes": args.interaction_shard_max_bytes,
     }
     _write_release(
         traces=traces,

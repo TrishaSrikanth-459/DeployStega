@@ -159,3 +159,19 @@ def build_interaction_traces(
 ) -> Dict[str, InteractionTrace]:
     events_by_user = records_to_events_by_user(records=records, user_key=user_key, timing_policy=timing_policy)
     return events_to_traces(events_by_user)
+
+
+def build_interaction_trace(
+    *,
+    records: Iterable[RoutingTraceRecord],
+    timing_policy: Optional[TimingPolicy] = None,
+) -> InteractionTrace:
+    """
+    Backwards-compatible helper for callers that expect one combined trace.
+
+    Newer code generally uses build_interaction_traces(...) to preserve one
+    trace per role/user. Older tests and conversion utilities used this singular
+    helper, so keep it as a thin wrapper without changing event conversion.
+    """
+    traces = build_interaction_traces(records=records, user_key="none", timing_policy=timing_policy)
+    return traces["all"]

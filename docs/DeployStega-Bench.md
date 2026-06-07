@@ -43,11 +43,13 @@ deploystega_open_dataset/
 ├── receiver_traces/
 │   ├── covert_000000.jsonl
 │   └── ...
-├── interaction_dataset.jsonl
+├── interaction_dataset_shards/
+│   ├── interaction_dataset_00000.jsonl
+│   └── ...
 └── dataset_index.json
 ```
 
-The primary research-evaluation format is `benign_traces/*.jsonl` plus `covert_traces/*.jsonl`, matching the format consumed by the DeployStega adversarial evaluation scripts. The aggregate `interaction_dataset.jsonl` is provided as a convenience view for researchers who prefer one line per user trace.
+The primary research-evaluation format is `benign_traces/*.jsonl` plus `covert_traces/*.jsonl`, matching the format consumed by the DeployStega adversarial evaluation scripts. The aggregate interaction view is provided as `interaction_dataset_shards/*.jsonl` for researchers who prefer one line per user trace. Concatenate shards in lexical order to reconstruct a single `interaction_dataset.jsonl`.
 
 `receiver_traces/*.jsonl` is auxiliary protocol metadata for the receiver side of covert traces. It is keyed by covert trace id and is **not** detector input. Raw decoded payload text is not published; receiver files expose verification status plus a SHA-256 hash and character length so researchers can audit decode reliability without training detectors on plaintext secrets.
 
@@ -113,7 +115,7 @@ The receiver files are meant for reproducibility and protocol analysis only. The
 
 ---
 
-## 6. interaction_dataset.jsonl (Aggregate Convenience View)
+## 6. interaction_dataset_shards/*.jsonl (Aggregate Convenience View)
 
 ### 6.1 File semantics
 
@@ -234,7 +236,7 @@ Labels are explicit, mandatory, and unambiguous.
 
 External researchers should proceed as follows:
 
-1. Load `interaction_dataset.jsonl` and treat each line as a single user trace.
+1. Load `interaction_dataset_shards/*.jsonl` in lexical order and treat each line as a single user trace.
 
 2. Compute behavioral and routing features using interaction logs.
 
@@ -258,6 +260,7 @@ python scripts/export_open_dataset.py \
   --receiver-dir path/to/receiver_traces \
   --structural-parity-manifest path/to/structural_parity_manifest.json \
   --out-dir deploystega_open_dataset \
+  --interaction-shard-max-bytes 5000000 \
   --split-fracs 0.7,0.15,0.15
 ```
 

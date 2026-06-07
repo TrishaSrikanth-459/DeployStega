@@ -89,3 +89,7 @@ class SharedAccessFeatureExtractor(FeatureExtractor):
             "jaccard": (len(shared) / len(union)) if union else 0.0,
         }
         return (out,)
+
+
+# Backwards-compatible name used by older tests and notebooks.
+SharedAccessOverlapFeatureExtractor = SharedAccessFeatureExtractor

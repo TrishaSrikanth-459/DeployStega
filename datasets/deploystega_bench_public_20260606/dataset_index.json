@@ -5,9 +5,9 @@
   "output_files": {
     "benign_traces": "benign_traces/*.jsonl",
     "covert_traces": "covert_traces/*.jsonl",
-    "interaction_dataset": "interaction_dataset.jsonl",
     "dataset_index": "dataset_index.json",
-    "receiver_traces": "receiver_traces/*.jsonl"
+    "receiver_traces": "receiver_traces/*.jsonl",
+    "interaction_dataset_shards": "interaction_dataset_shards/*.jsonl"
   },
   "research_evaluation_format": {
     "description": "Primary release format mirrors the research evaluation inputs: one JSONL file per trace under benign_traces/ and covert_traces/.",
@@ -14583,7 +14583,8 @@
     "max_traces_per_label": 500,
     "epoch_origin_unix": 0.0,
     "epoch_duration_seconds": 86400.0,
-    "event_spacing_seconds": 0.001
+    "event_spacing_seconds": 0.001,
+    "interaction_shard_max_bytes": 5000000
   },
   "recommended_splits": {
     "assignments": {
@@ -15607,5 +15608,37 @@
         "covert": 75
       }
     }
+  },
+  "interaction_files": [
+    "interaction_dataset_shards/interaction_dataset_00000.jsonl",
+    "interaction_dataset_shards/interaction_dataset_00001.jsonl",
+    "interaction_dataset_shards/interaction_dataset_00002.jsonl",
+    "interaction_dataset_shards/interaction_dataset_00003.jsonl",
+    "interaction_dataset_shards/interaction_dataset_00004.jsonl",
+    "interaction_dataset_shards/interaction_dataset_00005.jsonl",
+    "interaction_dataset_shards/interaction_dataset_00006.jsonl",
+    "interaction_dataset_shards/interaction_dataset_00007.jsonl",
+    "interaction_dataset_shards/interaction_dataset_00008.jsonl",
+    "interaction_dataset_shards/interaction_dataset_00009.jsonl",
+    "interaction_dataset_shards/interaction_dataset_00010.jsonl",
+    "interaction_dataset_shards/interaction_dataset_00011.jsonl"
+  ],
+  "aggregate_interaction_view": {
+    "description": "One-line-per-user aggregate interaction view, sharded for GitHub-friendly storage. Concatenate shards in lexical order to reconstruct interaction_dataset.jsonl.",
+    "shard_glob": "interaction_dataset_shards/*.jsonl",
+    "shards": [
+      "interaction_dataset_shards/interaction_dataset_00000.jsonl",
+      "interaction_dataset_shards/interaction_dataset_00001.jsonl",
+      "interaction_dataset_shards/interaction_dataset_00002.jsonl",
+      "interaction_dataset_shards/interaction_dataset_00003.jsonl",
+      "interaction_dataset_shards/interaction_dataset_00004.jsonl",
+      "interaction_dataset_shards/interaction_dataset_00005.jsonl",
+      "interaction_dataset_shards/interaction_dataset_00006.jsonl",
+      "interaction_dataset_shards/interaction_dataset_00007.jsonl",
+      "interaction_dataset_shards/interaction_dataset_00008.jsonl",
+      "interaction_dataset_shards/interaction_dataset_00009.jsonl",
+      "interaction_dataset_shards/interaction_dataset_00010.jsonl",
+      "interaction_dataset_shards/interaction_dataset_00011.jsonl"
+    ]
   }
 }

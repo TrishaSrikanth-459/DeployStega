@@ -162,6 +162,66 @@ class ExportOpenDatasetTest(unittest.TestCase):
             self.assertNotIn("decoded_secret", receiver_rows[0])
             self.assertNotIn("private payload should not be published", json.dumps(index))
 
+    def test_can_shard_aggregate_interaction_view(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            benign = tmp_path / "benign"
+            covert = tmp_path / "covert"
+            out = tmp_path / "release"
+
+            write_jsonl(
+                benign / "user_000.jsonl",
+                [
+                    {
+                        "role": "sender",
+                        "epoch": 0,
+                        "artifact_class": "IssueComment",
+                        "identifier": ["owner", "repo", 1],
+                        "timestamp": 1,
+                        "semantic_text": "benign " + ("x" * 200),
+                    }
+                ],
+            )
+            write_jsonl(
+                covert / "trace_000.jsonl",
+                [
+                    {
+                        "role": "sender",
+                        "epoch": 0,
+                        "artifact_class": "IssueComment",
+                        "identifier": ["owner", "repo", 2],
+                        "timestamp": 2,
+                        "semantic_text": "covert " + ("y" * 200),
+                    }
+                ],
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    "scripts/export_open_dataset.py",
+                    "--benign-dir",
+                    str(benign),
+                    "--covert-dir",
+                    str(covert),
+                    "--out-dir",
+                    str(out),
+                    "--interaction-shard-max-bytes",
+                    "350",
+                ],
+                check=True,
+                cwd=REPO_ROOT,
+            )
+
+            self.assertFalse((out / "interaction_dataset.jsonl").exists())
+            shards = sorted((out / "interaction_dataset_shards").glob("*.jsonl"))
+            self.assertGreaterEqual(len(shards), 2)
+            rows = [json.loads(line) for shard in shards for line in shard.read_text().splitlines()]
+            self.assertEqual({row["label"] for row in rows}, {"benign", "covert"})
+            index = json.loads((out / "dataset_index.json").read_text())
+            self.assertIn("interaction_dataset_shards", index["output_files"])
+            self.assertEqual(len(index["interaction_files"]), len(shards))
+
 
 if __name__ == "__main__":
     unittest.main()

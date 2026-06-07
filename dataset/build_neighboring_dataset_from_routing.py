@@ -4,6 +4,9 @@ import json
 from dataclasses import asdict, is_dataclass
 from typing import Any, Dict, Iterable, Optional, Sequence, Tuple
 
+from dataset.routing_trace_record import read_routing_trace_jsonl
+from dataset.routing_trace_to_interaction import TimingPolicy, build_interaction_traces
+
 
 def _metadata_to_jsonable(metadata: Any) -> Any:
     """
@@ -110,3 +113,19 @@ def export_trace_index_json(
 
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(index, f, ensure_ascii=False, indent=2)
+
+
+def build_traces_from_routing_jsonl(
+    routing_trace_path: str,
+    *,
+    timing_policy: Optional[TimingPolicy] = None,
+    user_key: str = "role",
+):
+    """
+    Load routing trace JSONL records and convert them into interaction traces.
+
+    This wrapper keeps older scripts working while delegating the conversion to
+    dataset.routing_trace_to_interaction, which is the canonical implementation.
+    """
+    records = read_routing_trace_jsonl(str(routing_trace_path))
+    return build_interaction_traces(records=records, user_key=user_key, timing_policy=timing_policy)

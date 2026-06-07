@@ -16,6 +16,27 @@ import argparse
 
 from dataset.routing_trace_to_interaction import TimingPolicy
 from dataset.build_neighboring_dataset_from_routing import build_traces_from_routing_jsonl
+from dataset.benign_dataset import BenignDataset
+
+
+def convert_routing_trace_to_dataset(
+    routing_trace_path,
+    *,
+    timing_policy: TimingPolicy | None = None,
+    user_key: str = "role",
+) -> BenignDataset:
+    """
+    Convert a routing JSONL file into a BenignDataset of interaction traces.
+
+    Kept as a stable public helper for tests/notebooks; the lower-level
+    conversion lives in dataset.build_neighboring_dataset_from_routing.
+    """
+    traces = build_traces_from_routing_jsonl(
+        routing_trace_path=str(routing_trace_path),
+        timing_policy=timing_policy,
+        user_key=user_key,
+    )
+    return BenignDataset(traces[key] for key in sorted(traces))
 
 
 def main() -> None:

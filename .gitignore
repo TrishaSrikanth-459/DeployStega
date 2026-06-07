@@ -1,0 +1,28 @@
+# Python/cache artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environments and secrets
+.venv/
+venv/
+.env
+.env.*
+.runtime_azure_env
+
+# Local logs and scratch outputs
+*.log
+*.tmux.log
+results/
+outputs/
+
+# Experiment scratch files generated on VMs
+experiments/latest_*.txt
+experiments/tmp_*/
+experiments/*_smoke*/
+experiments/*_confirm*/
+
+# Locally reconstructed aggregate dataset views
+interaction_dataset.jsonl
