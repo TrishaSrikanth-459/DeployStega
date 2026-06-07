@@ -1,8 +1,8 @@
-from features.behaviourial.session import SessionFeatureExtractor
-from features.behaviourial.timing import TimingFeatureExtractor
-from features.behaviourial.transition import TransitionFeatureExtractor
-from features.behaviourial.revisit import RevisitFeatureExtractor
-from features.behaviourial.frequency import FrequencyFeatureExtractor
+from features.behavioral.session import SessionFeatureExtractor
+from features.behavioral.timing import TimingFeatureExtractor
+from features.behavioral.transition import TransitionFeatureExtractor
+from features.behavioral.revisit import RevisitFeatureExtractor
+from features.behavioral.frequency import FrequencyFeatureExtractor
 
 # Routing / access-topology features
 from features.routing.shared_access import SharedAccessOverlapFeatureExtractor

@@ -6,8 +6,9 @@ The repository now also includes **DeployStega-Bench**, a static benchmark datas
 
 ## What This Repo Contains
 
-- `routing/` — dead-drop routing, semantic encoding/decoding, namespace, and feasibility logic.
+- `routing/` — dead-drop routing, semantic encoding/decoding, namespace, feasibility logic, and routing priors.
 - `dataset/` — interaction trace schemas and conversion utilities.
+- `semantic_reference/` — semantic feature reference implementation used by semantic adversaries.
 - `features/` — behavioral and routing feature extractors used by adversarial detectors.
 - `scripts/` — trace generation, ablation, full evaluation, baseline, and dataset export entrypoints.
 - `docs/` — threat model, architecture, evaluation notes, benchmark specification, and freeze documentation.
@@ -15,6 +16,7 @@ The repository now also includes **DeployStega-Bench**, a static benchmark datas
 - `experiments/freeze_final_payload_overlay_20260604/` — final frozen evaluation summary artifacts.
 - `experiments/baseline_tests_freeze_20260604_155107/` — baseline comparison artifacts.
 - `tests/` — unit tests for dataset conversion, feature extraction, and benchmark export.
+- `behavioral_priors.json` — empirical behavioral prior artifact used by generation scripts.
 
 ## DeployStega-Bench
 

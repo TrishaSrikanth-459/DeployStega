@@ -6,7 +6,7 @@ This script evaluates whether adversarial classifiers can distinguish benign
 routing traces from covert routing traces under three capability classes:
 
     behavioral : timing/session/frequency/routing/topology features
-    semantic   : semantic engineered features from init-code/code.py,
+    semantic   : semantic engineered features from semantic_reference/features.py,
                  or BERT when --classifier bert is used
     cross      : behavioral/routing + semantic engineered features
 
@@ -86,11 +86,11 @@ from dataset.routing_trace_record import RoutingTraceRecord
 from dataset.routing_trace_to_interaction import TimingPolicy, build_interaction_traces
 from dataset.benign_dataset import BenignDataset
 
-from features.behaviourial.timing import TimingFeatureExtractor
-from features.behaviourial.session import SessionFeatureExtractor
-from features.behaviourial.transition import TransitionFeatureExtractor
-from features.behaviourial.frequency import FrequencyFeatureExtractor
-from features.behaviourial.revisit import RevisitFeatureExtractor
+from features.behavioral.timing import TimingFeatureExtractor
+from features.behavioral.session import SessionFeatureExtractor
+from features.behavioral.transition import TransitionFeatureExtractor
+from features.behavioral.frequency import FrequencyFeatureExtractor
+from features.behavioral.revisit import RevisitFeatureExtractor
 
 from features.routing.identifier_concentration import IdentifierConcentrationFeatureExtractor
 from features.routing.role_asymmetry import RoleAsymmetryFeatureExtractor
@@ -141,10 +141,10 @@ def normalize_semantic_text_for_detection(text: Any) -> str:
 
 
 # ----------------------------------------------------------------------
-# Load semantic module from init-code/code.py
+# Load semantic module from semantic_reference/features.py
 # ----------------------------------------------------------------------
 def load_semantic_module():
-    semantic_path = PROJECT_ROOT / "init-code" / "code.py"
+    semantic_path = PROJECT_ROOT / "semantic_reference" / "features.py"
     if not semantic_path.exists():
         raise FileNotFoundError(
             f"Could not find semantic feature code at {semantic_path}"
@@ -163,7 +163,7 @@ SEMANTIC_MODULE = load_semantic_module()
 
 
 # ----------------------------------------------------------------------
-# Semantic extractor wrapper around init-code/code.py
+# Semantic extractor wrapper around semantic_reference/features.py
 # ----------------------------------------------------------------------
 _SEMANTIC_PPL_CACHE: Dict[str, float] = {}
 _SEMANTIC_NTOK_CACHE: Dict[str, int] = {}
@@ -174,7 +174,7 @@ _SEMANTIC_EMB_CACHE: Dict[str, np.ndarray] = {}
 class SemanticFeatureExtractor(FeatureExtractor):
     """
     Adapter that computes semantic features from InteractionEvent.semantic_content
-    using the functions in init-code/code.py.
+    using the functions in semantic_reference/features.py.
     """
 
     __slots__ = ("_cfg", "_ppl_cache", "_ntok_cache", "_kl_cache", "_emb_cache")

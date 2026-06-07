@@ -2,7 +2,7 @@
 """Colab orchestration for DeployStega full trace generation and evaluation.
 
 This runner assumes the repository code has been cloned and the experiment data
-(benign_traces/, secrets/, behavior_priors.json, and experiments/experiment_manifest.json)
+(benign_traces/, secrets/, behavioral_priors.json, and experiments/experiment_manifest.json)
 are present in the working tree. It intentionally reads Azure credentials from
 environment variables rather than storing secrets in the repository.
 """
@@ -222,7 +222,7 @@ def assert_inputs(root: Path) -> None:
         missing.append("benign_traces/*.jsonl")
     if count_files(root / "secrets", "*.txt") == 0:
         missing.append("secrets/*.txt")
-    for rel in ("behavior_priors.json", "experiments/experiment_manifest.json"):
+    for rel in ("behavioral_priors.json", "experiments/experiment_manifest.json"):
         if not (root / rel).exists():
             missing.append(rel)
     if missing:
@@ -1768,7 +1768,7 @@ def main() -> None:
                 sys.executable, "scripts/generate_covert_traces.py",
                 "--secrets-dir", "secrets",
                 "--output-dir", str(smoke_dir),
-                "--behavior-priors", "behavior_priors.json",
+                "--behavior-priors", "behavioral_priors.json",
                 "--feasibility-dir", "benign_traces",
                 "--manifest", "experiments/experiment_manifest.json",
                 "--num-traces", str(args.smoke_traces),
@@ -1838,7 +1838,7 @@ def main() -> None:
                 sys.executable, "scripts/generate_covert_traces.py",
                 "--secrets-dir", "secrets",
                 "--output-dir", str(full_dir),
-                "--behavior-priors", "behavior_priors.json",
+                "--behavior-priors", "behavioral_priors.json",
                 "--feasibility-dir", "benign_traces",
                 "--manifest", "experiments/experiment_manifest.json",
                 "--num-traces", str(args.target_traces),
