@@ -3,11 +3,7 @@
   "source_path": "/home/azureuser/DeployStega_freeze_20260603/experiments/baseline_tests_freeze_20260604_155107",
   "included_files": [
     "README.md",
-    "logs/01_tscnn_adversary.log",
-    "logs/02_nls_covert.log",
-    "logs/baseline_tests.log",
     "nls_covert/covert_baseline_summary.json",
-    "nls_covert/nls_eval_cross_rf/classifier.pkl",
     "nls_covert/nls_eval_cross_rf/feature_schema.json",
     "nls_covert/nls_eval_cross_rf/feature_vectors.npz",
     "nls_covert/nls_eval_cross_rf/results.json",
@@ -26,6 +22,14 @@
     {
       "path": "nls_covert/nls_sender/",
       "reason": "intermediate generated trace corpus; 2900 JSONL files; about 374 MB"
+    },
+    {
+      "path": "logs/",
+      "reason": "raw execution logs; metrics and compact result artifacts are retained"
+    },
+    {
+      "path": "nls_covert/nls_eval_cross_rf/classifier.pkl",
+      "reason": "serialized fitted model; not needed for reporting or reproducibility summaries"
     }
   ],
   "metrics": {

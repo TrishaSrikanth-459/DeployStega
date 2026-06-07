@@ -13,7 +13,7 @@ This folder contains the finalized baseline-test metrics and compact artifacts f
 
 - The NLS/Huffman-GPT2 covert baseline was highly detectable under the cross-feature RF adversarial evaluation.
 - The TS-CNN adversary ROC AUC is below 0.5, but its deployed threshold missed the target FPR badly (`target_fpr=0.05`, `actual_fpr=0.36`), so treat it as an adversary-calibration artifact rather than evidence that the baseline is robust.
-- The generated NLS sender trace corpus was not committed here because it is an intermediate artifact with 2,900 JSONL files totaling about 374 MB. The compact metrics/artifacts needed to document the result are included.
+- The generated NLS sender trace corpus was not committed here because it is an intermediate artifact with 2,900 JSONL files totaling about 374 MB. The compact metrics/artifacts needed to document the result are included; raw logs and fitted model pickles are intentionally omitted.
 
 ## Included Artifacts
 
@@ -28,10 +28,8 @@ This folder contains the finalized baseline-test metrics and compact artifacts f
 - `nls_covert/nls_eval_cross_rf/validation_scores.csv`
 - `nls_covert/nls_eval_cross_rf/roc_curve.png`
 - `nls_covert/nls_eval_cross_rf/feature_vectors.npz`
-- `nls_covert/nls_eval_cross_rf/classifier.pkl`
 - `nls_covert/nls_eval_cross_rf/feature_schema.json`
 - `nls_covert/nls_eval_cross_rf/split_manifest.json`
-- `logs/`
 
 ## Source Run
 
