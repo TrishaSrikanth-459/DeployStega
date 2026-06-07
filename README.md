@@ -2,7 +2,15 @@
 
 DeployStega is a research framework for studying **covert communication in GitHub-like activity traces** under behavioral, routing, semantic, and cross-layer adversaries. The project models adversary-visible platform logs, generates benign and covert traces, and evaluates whether detectors can distinguish covert activity from ordinary developer behavior.
 
-The repository now also includes **DeployStega-Bench**, a static benchmark dataset of benign/covert traces that other researchers can use without running the generation pipeline.
+The repository also includes **DeployStega-Bench**, a static benchmark dataset of benign/covert traces that other researchers can use without running the generation pipeline.
+
+## Highlights
+
+- End-to-end trace generation and adversarial evaluation pipeline.
+- Behavioral, routing, semantic, and cross-layer detector support.
+- Public benchmark release with 1,000 labeled traces and paired receiver metadata.
+- Frozen experiment summaries and baseline comparisons for reproducibility.
+- Unit tests and documentation for dataset export and feature extraction.
 
 ## What This Repo Contains
 
@@ -11,12 +19,24 @@ The repository now also includes **DeployStega-Bench**, a static benchmark datas
 - `semantic_reference/` — semantic feature reference implementation used by semantic adversaries.
 - `features/` — behavioral and routing feature extractors used by adversarial detectors.
 - `scripts/` — trace generation, ablation, full evaluation, baseline, and dataset export entrypoints.
-- `docs/` — threat model, architecture, evaluation notes, benchmark specification, and freeze documentation.
+- `docs/` — threat model, architecture, evaluation notes, reproducibility guide, benchmark specification, and freeze documentation.
 - `datasets/deploystega_bench_public_20260606/` — public DeployStega-Bench release.
 - `experiments/freeze_final_payload_overlay_20260604/` — final frozen evaluation summary artifacts.
 - `experiments/baseline_tests_freeze_20260604_155107/` — baseline comparison artifacts.
 - `tests/` — unit tests for dataset conversion, feature extraction, and benchmark export.
 - `behavioral_priors.json` — empirical behavioral prior artifact used by generation scripts.
+
+## Installation
+
+```bash
+git clone https://github.com/TrishaSrikanth-459/DeployStega.git
+cd DeployStega
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+For a shorter setup path focused only on dataset inspection, the standard library is enough to read the JSON/JSONL release files. Full semantic evaluation requires the NLP dependencies listed in `requirements.txt`.
 
 ## DeployStega-Bench
 
@@ -77,6 +97,16 @@ python3 scripts/export_open_dataset.py \
   --split-fracs 0.7,0.15,0.15
 ```
 
+## Documentation
+
+- `docs/DeployStega-Bench.md` — benchmark dataset specification.
+- `docs/reproducibility.md` — setup, validation, and reuse guide.
+- `docs/results_summary.md` — frozen result artifact map.
+- `docs/threat_model.md` — adversary assumptions and security framing.
+- `docs/architecture_overview.md` — system architecture.
+- `SECURITY.md` — responsible-use and security reporting guidance.
+- `CONTRIBUTING.md` — contribution and research-validity expectations.
+
 ## Research Validity Notes
 
 - Do not tune generator or detector behavior on held-out final evaluation text.
@@ -95,6 +125,14 @@ python3 -m scripts.interactive_dead_drop
 
 Those scripts require a GitHub account and token with access to the target repository. DeployStega is a research artifact, not a production messaging system, and does not guarantee delivery.
 
+## Responsible Use
+
+DeployStega is intended for controlled research and educational use. Do not use it to deploy covert communication systems in production or to conduct unauthorized activity. See `SECURITY.md` for responsible-use guidance.
+
+## Citation
+
+If you use DeployStega or DeployStega-Bench in research, cite the repository metadata in `CITATION.cff`.
+
 ## License
 
-Research use only. See repository license information for details.
+Research use only. See `LICENSE` for details.

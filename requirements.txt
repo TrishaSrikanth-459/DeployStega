@@ -1,0 +1,25 @@
+# Core scientific stack
+numpy
+pandas
+scipy
+scikit-learn
+joblib
+
+# Plotting and reports
+matplotlib
+seaborn
+
+# NLP / semantic adversary features
+torch
+transformers
+sentence-transformers
+nltk
+
+# Trace generation and API integrations
+openai
+requests
+tqdm
+
+# Optional data extraction utilities used by behavioral_priors.py / notebooks
+datasets
+hdbscan

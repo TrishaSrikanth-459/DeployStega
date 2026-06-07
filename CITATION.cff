@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+title: DeployStega
+type: software
+authors:
+  - family-names: Srikanth
+    given-names: Trisha
+abstract: "Research framework and benchmark dataset for evaluating covert communication in GitHub-like activity traces under behavioral, routing, semantic, and cross-layer adversaries."
+repository-code: "https://github.com/TrishaSrikanth-459/DeployStega"
+keywords:
+  - steganography
+  - large language models
+  - security
+  - behavioral analysis
+  - benchmark dataset
+license: "LicenseRef-Research-Use"

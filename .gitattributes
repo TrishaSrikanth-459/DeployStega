@@ -1,0 +1,8 @@
+# Keep generated datasets/results from dominating GitHub language stats.
+datasets/** linguist-generated=true
+experiments/** linguist-generated=true
+*.jsonl linguist-generated=true
+*.csv linguist-generated=true
+*.npz linguist-generated=true
+*.png binary
+*.pkl binary

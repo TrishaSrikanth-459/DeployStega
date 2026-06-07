@@ -10,6 +10,7 @@ __pycache__/
 venv/
 .env
 .env.*
+!.env.example
 .runtime_azure_env
 
 # Local logs and scratch outputs

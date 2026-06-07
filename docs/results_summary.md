@@ -1,0 +1,36 @@
+# Results Summary
+
+This repository contains frozen result artifacts rather than a live leaderboard. The main result folders are:
+
+- `experiments/freeze_final_payload_overlay_20260604/`
+- `experiments/baseline_tests_freeze_20260604_155107/`
+
+## Final Frozen Evaluation Snapshot
+
+See:
+
+```text
+experiments/freeze_final_payload_overlay_20260604/metrics_summary.json
+```
+
+This folder contains compact metrics, quality reports, source diagnostics, and ablation summaries for the frozen payload-overlay evaluation.
+
+## Baseline Comparison Snapshot
+
+See:
+
+```text
+experiments/baseline_tests_freeze_20260604_155107/README.md
+```
+
+The baseline snapshot keeps compact metrics and plots while omitting raw execution logs, intermediate trace corpora, and serialized fitted models.
+
+## Public Benchmark Dataset
+
+See:
+
+```text
+datasets/deploystega_bench_public_20260606/
+```
+
+The release includes 500 benign traces, 500 covert traces, 500 paired receiver metadata files, and 99,084 total interaction events. The primary detector inputs are `benign_traces/` and `covert_traces/`.
