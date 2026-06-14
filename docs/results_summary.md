@@ -34,3 +34,13 @@ datasets/deploystega_bench_public_20260606/
 ```
 
 The release includes 500 benign traces, 500 covert traces, 500 paired receiver metadata files, and 99,084 total interaction events. The primary detector inputs are `benign_traces/` and `covert_traces/`.
+
+## Behavioral And Pairwise Receiver Validation
+
+See:
+
+```text
+experiments/behavioral_pairwise_validation_20260614/README.md
+```
+
+This compact follow-up snapshot addresses generated-behavior validity, sender--receiver pairwise coupling, and capacity-vs-pairwise-AUC tradeoffs. It does not rerun semantic/BERT evaluation.

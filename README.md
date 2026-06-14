@@ -9,7 +9,7 @@ The repository also includes **DeployStega-Bench**, a static benchmark dataset o
 - End-to-end trace generation and adversarial evaluation pipeline.
 - Behavioral, routing, semantic, and cross-layer detector support.
 - Public benchmark release with 1,000 labeled traces and paired receiver metadata.
-- Frozen experiment summaries and baseline comparisons for reproducibility.
+- Frozen experiment summaries, baseline comparisons, and behavioral/pairwise validation summaries for reproducibility.
 - Unit tests and documentation for dataset export and feature extraction.
 
 ## What This Repo Contains
@@ -23,6 +23,7 @@ The repository also includes **DeployStega-Bench**, a static benchmark dataset o
 - `datasets/deploystega_bench_public_20260606/` — public DeployStega-Bench release.
 - `experiments/freeze_final_payload_overlay_20260604/` — final frozen evaluation summary artifacts.
 - `experiments/baseline_tests_freeze_20260604_155107/` — baseline comparison artifacts.
+- `experiments/behavioral_pairwise_validation_20260614/` — behavioral generator, sender--receiver pairwise, and capacity tradeoff summaries.
 - `tests/` — unit tests for dataset conversion, feature extraction, and benchmark export.
 - `behavioral_priors.json` — empirical behavioral prior artifact used by generation scripts.
 
@@ -102,6 +103,7 @@ python3 scripts/export_open_dataset.py \
 - `docs/DeployStega-Bench.md` — benchmark dataset specification.
 - `docs/reproducibility.md` — setup, validation, and reuse guide.
 - `docs/results_summary.md` — frozen result artifact map.
+- `docs/paper_review_response_20260614.md` — concise map from paper-review concerns to code/results fixes.
 - `docs/threat_model.md` — adversary assumptions and security framing.
 - `docs/architecture_overview.md` — system architecture.
 - `SECURITY.md` — responsible-use and security reporting guidance.
