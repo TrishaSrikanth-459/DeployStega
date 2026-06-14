@@ -1,0 +1,34 @@
+{
+  "status": "complete",
+  "scope": "full-size pairwise behavioral validation using 2,900 generated sender traces and 2,900 materialized receiver event logs",
+  "not_a_semantic_rerun": true,
+  "dummy_values_used": false,
+  "sender_values_source": "real public benign GitHub trace skeletons plus real benign GitHub edit bodies selected by hard-negative codebook",
+  "receiver_values_source": "materialized receiver event logs generated from sender payload markers plus real public benign background/decoy events; not independently observed receiver telemetry",
+  "payload_values_source": "deterministic synthetic 4-byte payload strings; payload text is not used as detector input",
+  "requested_traces": 2900,
+  "generated_sender_traces": 2900,
+  "materialized_receiver_traces": 2900,
+  "verification_success_rate": 1.0,
+  "capacity_bits_per_trace": 32,
+  "payload_chunks_mean": 5,
+  "pairwise_auc": 0.5720834720570749,
+  "positive_pairs": 2900,
+  "negative_pairs": 2900,
+  "settings": {
+    "seed": 20260614,
+    "max_secret_bytes": 4,
+    "hard_negative_candidates": 128,
+    "lag_min_seconds": 600,
+    "lag_max_seconds": 604800,
+    "background_fraction": 12,
+    "decoy_events_per_trace": 100,
+    "payload_policy": "payload_markers"
+  },
+  "artifact_paths": {
+    "scratch_run_dir": "experiments/local_fix_loop_20260614/full_pairwise_2900_32bit_20260614_161957",
+    "generation_summary": "experiments/local_fix_loop_20260614/full_pairwise_2900_32bit_20260614_161957/generated_selection_2900/generation_summary.json",
+    "receiver_materialization_report": "experiments/local_fix_loop_20260614/full_pairwise_2900_32bit_20260614_161957/materialize_receiver_report.json",
+    "pairwise_report": "experiments/local_fix_loop_20260614/full_pairwise_2900_32bit_20260614_161957/pairwise_full_2900_report.json"
+  }
+}

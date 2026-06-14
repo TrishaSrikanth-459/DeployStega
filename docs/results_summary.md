@@ -43,4 +43,4 @@ See:
 experiments/behavioral_pairwise_validation_20260614/README.md
 ```
 
-This compact follow-up snapshot addresses generated-behavior validity, sender--receiver pairwise coupling, and capacity-vs-pairwise-AUC tradeoffs. It does not rerun semantic/BERT evaluation.
+This compact follow-up snapshot addresses generated-behavior validity, sender--receiver pairwise coupling, and capacity-vs-pairwise-AUC tradeoffs. It includes a full-size 2,900-pair behavioral pairwise validation at 32 bits/trace with AUC 0.5721 and verification 1.0. It does not rerun semantic/BERT evaluation, and the receiver event logs in this follow-up are materialized from payload markers plus real public-benign cover rather than independently observed receiver telemetry.

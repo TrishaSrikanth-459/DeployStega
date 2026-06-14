@@ -28,7 +28,9 @@ A first-class joint pairwise adversary was added for dead-drop coupling risk.
 - Code: `scripts/pairwise_coupling_detector.py`
 - Receiver materialization: `scripts/materialize_receiver_event_logs.py`
 - Features: shared artifact overlap, sender/receiver shared fractions, low-traffic shared-artifact weight, nearest sender-to-receiver timing lag.
-- Confirmatory result: 32 bits/trace, public-benign receiver cover, five seeds all below AUC 0.65; max AUC 0.6036, mean AUC 0.5890, verification 1.0.
+- Full-size result: 2,900 generated sender traces paired with 2,900 materialized receiver event logs at 32 bits/trace; pairwise AUC 0.5721 and verification 1.0.
+- Confirmatory seed sweep: 32 bits/trace, public-benign receiver cover, five smaller runs all below AUC 0.65; max AUC 0.6036, mean AUC 0.5890, verification 1.0.
+- Validity note: receiver event logs are generated from explicit payload markers plus real public-benign background/decoy events. They are not independently observed receiver telemetry.
 
 ### Threshold-Degenerate Epsilon
 
