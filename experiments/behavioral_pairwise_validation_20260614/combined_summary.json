@@ -1,0 +1,170 @@
+{
+  "behavioral_confirmatory_summary.json": {
+    "all_test_auc_below_0_65": true,
+    "max_test_auc": 0.524572114903413,
+    "mean_test_auc": 0.48672583444435064,
+    "results": [
+      {
+        "seed": 42,
+        "test_auc": 0.47706422018348627,
+        "test_fpr": 0.01098901098901099,
+        "test_tpr": 0.027522935779816515,
+        "validation_auc": 0.544949494949495
+      },
+      {
+        "seed": 52,
+        "test_auc": 0.4585,
+        "test_fpr": 0.01,
+        "test_tpr": 0.01,
+        "validation_auc": 0.4121648659463786
+      },
+      {
+        "seed": 62,
+        "test_auc": 0.48209283713485396,
+        "test_fpr": 0.05102040816326531,
+        "test_tpr": 0.0196078431372549,
+        "validation_auc": 0.5006532006833484
+      },
+      {
+        "seed": 72,
+        "test_auc": 0.4914,
+        "test_fpr": 0.05,
+        "test_tpr": 0.04,
+        "validation_auc": 0.5213131313131313
+      },
+      {
+        "seed": 82,
+        "test_auc": 0.524572114903413,
+        "test_fpr": 0.05154639175257732,
+        "test_tpr": 0.05825242718446602,
+        "validation_auc": 0.5171929824561403
+      }
+    ]
+  },
+  "capacity_pairwise_benign_decoy_sweep_summary.json": {
+    "all_auc_below_0_65": false,
+    "largest_bits_with_auc_below_0_65": 32,
+    "rows": [
+      {
+        "auc": 0.560725,
+        "background_fraction": 12,
+        "bits_per_trace": 8,
+        "decoy_events_per_trace": 100,
+        "decoy_source": "public benign traces",
+        "generated": 200,
+        "lag_max_seconds": 604800,
+        "max_secret_bytes": 1,
+        "payload_chunks_mean": 2.0,
+        "verification": 1.0
+      },
+      {
+        "auc": 0.57175,
+        "background_fraction": 12,
+        "bits_per_trace": 16,
+        "decoy_events_per_trace": 100,
+        "decoy_source": "public benign traces",
+        "generated": 200,
+        "lag_max_seconds": 604800,
+        "max_secret_bytes": 2,
+        "payload_chunks_mean": 3.0,
+        "verification": 1.0
+      },
+      {
+        "auc": 0.5875,
+        "background_fraction": 12,
+        "bits_per_trace": 32,
+        "decoy_events_per_trace": 100,
+        "decoy_source": "public benign traces",
+        "generated": 200,
+        "lag_max_seconds": 604800,
+        "max_secret_bytes": 4,
+        "payload_chunks_mean": 5.0,
+        "verification": 1.0
+      },
+      {
+        "auc": 0.663275,
+        "background_fraction": 12,
+        "bits_per_trace": 64,
+        "decoy_events_per_trace": 100,
+        "decoy_source": "public benign traces",
+        "generated": 200,
+        "lag_max_seconds": 604800,
+        "max_secret_bytes": 8,
+        "payload_chunks_mean": 10.0,
+        "verification": 1.0
+      },
+      {
+        "auc": 0.680325,
+        "background_fraction": 12,
+        "bits_per_trace": 128,
+        "decoy_events_per_trace": 100,
+        "decoy_source": "public benign traces",
+        "generated": 200,
+        "lag_max_seconds": 604800,
+        "max_secret_bytes": 16,
+        "payload_chunks_mean": 19.0,
+        "verification": 1.0
+      }
+    ],
+    "scope": "fixed receiver cover policy with public benign decoy source across all capacity levels"
+  },
+  "pairwise_32bit_benign_decoy_confirmatory_summary.json": {
+    "all_auc_below_0_65": true,
+    "capacity_bits_per_trace": 32,
+    "decoy_source": "public benign traces",
+    "max_auc": 0.60355,
+    "mean_auc": 0.588995,
+    "results": [
+      {
+        "auc": 0.60355,
+        "generated": 200,
+        "payload_chunks_mean": 5.0,
+        "seed": 42,
+        "verification": 1.0
+      },
+      {
+        "auc": 0.6028375,
+        "generated": 200,
+        "payload_chunks_mean": 5.0,
+        "seed": 52,
+        "verification": 1.0
+      },
+      {
+        "auc": 0.5983375,
+        "generated": 200,
+        "payload_chunks_mean": 5.0,
+        "seed": 62,
+        "verification": 1.0
+      },
+      {
+        "auc": 0.5700875,
+        "generated": 200,
+        "payload_chunks_mean": 5.0,
+        "seed": 72,
+        "verification": 1.0
+      },
+      {
+        "auc": 0.5701625,
+        "generated": 200,
+        "payload_chunks_mean": 5.0,
+        "seed": 82,
+        "verification": 1.0
+      }
+    ],
+    "verification_all_1": true
+  },
+  "pairwise_500_2byte_summary.json": {
+    "generated_traces": 500,
+    "pairwise_auc": 0.56927,
+    "positive_pairs": 500,
+    "receiver_traces": 500,
+    "settings": {
+      "background_fraction": 12,
+      "decoy_events_per_trace": 20,
+      "hard_negative_candidates": 128,
+      "lag_max_seconds": 604800,
+      "max_secret_bytes": 2
+    },
+    "verification_success_rate": 1.0
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "generated_traces": 500,
+  "verification_success_rate": 1.0,
+  "receiver_traces": 500,
+  "pairwise_auc": 0.56927,
+  "positive_pairs": 500,
+  "settings": {
+    "max_secret_bytes": 2,
+    "hard_negative_candidates": 128,
+    "background_fraction": 12,
+    "decoy_events_per_trace": 20,
+    "lag_max_seconds": 604800
+  }
+}

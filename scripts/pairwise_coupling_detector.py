@@ -16,6 +16,7 @@ import math
 import random
 import statistics
 import re
+import bisect
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Iterable, Optional
@@ -120,12 +121,17 @@ def pair_features(sender: list[Event], receiver: list[Event], artifact_df: Count
     lags = []
     positive_lags = []
     for key in shared:
+        receiver_times = sorted(r_by_art[key])
         for st in s_by_art[key]:
-            nearest = min(abs(rt - st) for rt in r_by_art[key])
+            pos = bisect.bisect_left(receiver_times, st)
+            candidates = []
+            if pos < len(receiver_times):
+                candidates.append(abs(receiver_times[pos] - st))
+                positive_lags.append(receiver_times[pos] - st)
+            if pos > 0:
+                candidates.append(abs(receiver_times[pos - 1] - st))
+            nearest = min(candidates) if candidates else 1e12
             lags.append(nearest)
-            after = [rt - st for rt in r_by_art[key] if rt >= st]
-            if after:
-                positive_lags.append(min(after))
 
     low_traffic_weight = sum(1.0 / max(artifact_df.get(key, 1), 1) for key in shared)
     return {

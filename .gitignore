@@ -27,3 +27,6 @@ experiments/*_confirm*/
 
 # Locally reconstructed aggregate dataset views
 interaction_dataset.jsonl
+
+# Local bulky behavioral/pairwise scratch runs
+experiments/local_fix_loop_20260614/

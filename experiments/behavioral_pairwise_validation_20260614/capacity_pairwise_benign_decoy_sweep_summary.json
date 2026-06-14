@@ -1,0 +1,67 @@
+{
+  "scope": "fixed receiver cover policy with public benign decoy source across all capacity levels",
+  "rows": [
+    {
+      "max_secret_bytes": 1,
+      "bits_per_trace": 8,
+      "payload_chunks_mean": 2.0,
+      "verification": 1.0,
+      "auc": 0.560725,
+      "generated": 200,
+      "decoy_source": "public benign traces",
+      "background_fraction": 12,
+      "decoy_events_per_trace": 100,
+      "lag_max_seconds": 604800
+    },
+    {
+      "max_secret_bytes": 2,
+      "bits_per_trace": 16,
+      "payload_chunks_mean": 3.0,
+      "verification": 1.0,
+      "auc": 0.57175,
+      "generated": 200,
+      "decoy_source": "public benign traces",
+      "background_fraction": 12,
+      "decoy_events_per_trace": 100,
+      "lag_max_seconds": 604800
+    },
+    {
+      "max_secret_bytes": 4,
+      "bits_per_trace": 32,
+      "payload_chunks_mean": 5.0,
+      "verification": 1.0,
+      "auc": 0.5875,
+      "generated": 200,
+      "decoy_source": "public benign traces",
+      "background_fraction": 12,
+      "decoy_events_per_trace": 100,
+      "lag_max_seconds": 604800
+    },
+    {
+      "max_secret_bytes": 8,
+      "bits_per_trace": 64,
+      "payload_chunks_mean": 10.0,
+      "verification": 1.0,
+      "auc": 0.663275,
+      "generated": 200,
+      "decoy_source": "public benign traces",
+      "background_fraction": 12,
+      "decoy_events_per_trace": 100,
+      "lag_max_seconds": 604800
+    },
+    {
+      "max_secret_bytes": 16,
+      "bits_per_trace": 128,
+      "payload_chunks_mean": 19.0,
+      "verification": 1.0,
+      "auc": 0.680325,
+      "generated": 200,
+      "decoy_source": "public benign traces",
+      "background_fraction": 12,
+      "decoy_events_per_trace": 100,
+      "lag_max_seconds": 604800
+    }
+  ],
+  "all_auc_below_0_65": false,
+  "largest_bits_with_auc_below_0_65": 32
+}

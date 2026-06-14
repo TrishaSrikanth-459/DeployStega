@@ -130,6 +130,16 @@ def learn_priors(traces: dict[str, Trace]) -> dict:
     }
 
 
+def artifact_pool_by_class(traces: dict[str, Trace]) -> dict[str, list[str]]:
+    pools: dict[str, set[str]] = defaultdict(set)
+    for trace in traces.values():
+        for event in trace:
+            key = artifact_key(event)
+            if key:
+                pools[str(event.get("artifact_class") or "unknown")].add(key)
+    return {cls: sorted(vals) for cls, vals in pools.items() if vals}
+
+
 def sample_counter(counter: Counter, rng: random.Random) -> Any:
     total = sum(counter.values())
     if total <= 0:
@@ -208,6 +218,63 @@ def generate_template_bootstrap_trace(templates: list[Trace], rng: random.Random
         row["semantic_text"] = ""
         out.append(row)
         last_ts = new_ts
+    return out
+
+
+def generate_coherent_markov_trace(
+    templates: list[Trace],
+    artifact_pools: dict[str, list[str]],
+    rng: random.Random,
+    idx: int,
+) -> Trace:
+    """Generate behavior from a coherent empirical path, not iid marginals.
+
+    The older independent sampler matched individual priors but broke the
+    correlations that GitHub traces visibly have: long repository-view runs,
+    slow per-trace timing rhythms, and artifact revisit structure. This sampler
+    keeps the state/delta path from a randomly selected benign trace, then
+    resamples artifact identities within artifact class. It remains behavior-only
+    generation, but it no longer creates impossible marginal recombinations.
+    """
+    source = rng.choice(templates)
+    if not source:
+        return []
+
+    base_ts = float(source[0].get("timestamp") or 0.0)
+    start_ts = 1_748_736_000.0 + rng.randint(0, 7 * 24 * 3600)
+    artifact_map: dict[str, str] = {}
+    out: Trace = []
+    last_ts = None
+
+    for event_idx, event in enumerate(source):
+        row = dict(event)
+        original_artifact = artifact_key(event)
+        cls = str(row.get("artifact_class") or "unknown")
+        pool = artifact_pools.get(cls) or [original_artifact or f"synthetic-{cls}"]
+        if original_artifact not in artifact_map:
+            # Re-sample within class while preserving the template's revisit/run
+            # structure. This is the smallest change that fixes the generator gap
+            # without copying exact artifact identities trace-for-trace.
+            artifact_map[original_artifact] = rng.choice(pool)
+        ident = artifact_map[original_artifact]
+        try:
+            row["identifier"] = json.loads(ident) if ident.startswith("[") else ident
+        except json.JSONDecodeError:
+            row["identifier"] = ident
+
+        ts = start_ts + (float(row.get("timestamp") or base_ts) - base_ts)
+        jitter = rng.randint(-60, 60)
+        ts += jitter
+        if last_ts is not None and ts < last_ts:
+            ts = last_ts + rng.randint(1, 30)
+        row["timestamp"] = ts
+        row["epoch"] = event_idx
+        row["role"] = "generated_coherent_markov"
+        row["semantic_text"] = ""
+        row.pop("payload_chunk_index", None)
+        row.pop("payload_bits", None)
+        out.append(row)
+        last_ts = ts
     return out
 
 
@@ -365,9 +432,9 @@ def main() -> int:
     parser.add_argument("--target-fpr", type=float, default=0.05)
     parser.add_argument(
         "--mode",
-        choices=("independent_markov", "template_bootstrap"),
+        choices=("independent_markov", "coherent_markov", "template_bootstrap"),
         default="independent_markov",
-        help="independent_markov tests the simple sampler; template_bootstrap tests structural-parity behavior.",
+        help="independent_markov tests the simple iid sampler; coherent_markov keeps empirical state/timing paths; template_bootstrap tests structural parity.",
     )
     args = parser.parse_args()
 
@@ -381,6 +448,17 @@ def main() -> int:
         diagnostic_scope = (
             "behavior-only independent Markov/timing/revisit sampler learned from public benign traces; "
             "no semantic encoder or receiver behavior"
+        )
+    elif args.mode == "coherent_markov":
+        benign_templates = list(benign.values())
+        pools = artifact_pool_by_class(benign)
+        generated = {
+            f"coherent_{i:06d}": generate_coherent_markov_trace(benign_templates, pools, rng, i)
+            for i in range(len(benign))
+        }
+        diagnostic_scope = (
+            "behavior-only coherent Markov sampler preserving empirical state/timing paths while "
+            "resampling artifact identities within class; no semantic encoder or receiver behavior"
         )
     else:
         benign_templates = list(benign.values())

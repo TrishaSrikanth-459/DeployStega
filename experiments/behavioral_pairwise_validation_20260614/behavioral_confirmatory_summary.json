@@ -1,0 +1,42 @@
+{
+  "results": [
+    {
+      "seed": 42,
+      "test_auc": 0.47706422018348627,
+      "validation_auc": 0.544949494949495,
+      "test_fpr": 0.01098901098901099,
+      "test_tpr": 0.027522935779816515
+    },
+    {
+      "seed": 52,
+      "test_auc": 0.4585,
+      "validation_auc": 0.4121648659463786,
+      "test_fpr": 0.01,
+      "test_tpr": 0.01
+    },
+    {
+      "seed": 62,
+      "test_auc": 0.48209283713485396,
+      "validation_auc": 0.5006532006833484,
+      "test_fpr": 0.05102040816326531,
+      "test_tpr": 0.0196078431372549
+    },
+    {
+      "seed": 72,
+      "test_auc": 0.4914,
+      "validation_auc": 0.5213131313131313,
+      "test_fpr": 0.05,
+      "test_tpr": 0.04
+    },
+    {
+      "seed": 82,
+      "test_auc": 0.524572114903413,
+      "validation_auc": 0.5171929824561403,
+      "test_fpr": 0.05154639175257732,
+      "test_tpr": 0.05825242718446602
+    }
+  ],
+  "all_test_auc_below_0_65": true,
+  "mean_test_auc": 0.48672583444435064,
+  "max_test_auc": 0.524572114903413
+}

@@ -1,0 +1,45 @@
+{
+  "capacity_bits_per_trace": 32,
+  "decoy_source": "public benign traces",
+  "results": [
+    {
+      "seed": 42,
+      "auc": 0.60355,
+      "generated": 200,
+      "verification": 1.0,
+      "payload_chunks_mean": 5.0
+    },
+    {
+      "seed": 52,
+      "auc": 0.6028375,
+      "generated": 200,
+      "verification": 1.0,
+      "payload_chunks_mean": 5.0
+    },
+    {
+      "seed": 62,
+      "auc": 0.5983375,
+      "generated": 200,
+      "verification": 1.0,
+      "payload_chunks_mean": 5.0
+    },
+    {
+      "seed": 72,
+      "auc": 0.5700875,
+      "generated": 200,
+      "verification": 1.0,
+      "payload_chunks_mean": 5.0
+    },
+    {
+      "seed": 82,
+      "auc": 0.5701625,
+      "generated": 200,
+      "verification": 1.0,
+      "payload_chunks_mean": 5.0
+    }
+  ],
+  "all_auc_below_0_65": true,
+  "mean_auc": 0.588995,
+  "max_auc": 0.60355,
+  "verification_all_1": true
+}
