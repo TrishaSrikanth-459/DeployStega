@@ -1,69 +1,75 @@
 {
-  "classifier": "dependency-free z-scored nearest-centroid detector",
-  "diagnostic_scope": "behavior-only Markov/timing/revisit sampler learned from public benign traces; no semantic encoder or receiver behavior",
-  "feature_count": 39,
-  "feature_names": [
-    "action_entropy",
-    "action_frac.comment",
-    "action_frac.create",
-    "action_frac.edit",
-    "action_frac.review",
-    "action_frac.unknown",
-    "action_frac.view",
-    "class_entropy",
-    "class_frac.Commit",
-    "class_frac.CommitComment",
-    "class_frac.Issue",
-    "class_frac.IssueComment",
-    "class_frac.PullRequest",
-    "class_frac.PullRequestComment",
-    "class_frac.Repository",
-    "delta_mean",
-    "delta_p50",
-    "delta_p90",
-    "delta_std",
-    "duration",
-    "max_revisit_frac",
-    "n_events",
-    "same_artifact_step_frac",
-    "transition_frac.Commit|view->Commit|view",
-    "transition_frac.Commit|view->PullRequest|edit",
-    "transition_frac.Commit|view->Repository|view",
-    "transition_frac.Issue|edit->Commit|view",
-    "transition_frac.Issue|edit->Issue|edit",
-    "transition_frac.Issue|edit->PullRequest|edit",
-    "transition_frac.Issue|edit->Repository|view",
-    "transition_frac.PullRequest|edit->Commit|view",
-    "transition_frac.PullRequest|edit->Issue|edit",
-    "transition_frac.PullRequest|edit->PullRequest|edit",
-    "transition_frac.PullRequest|edit->Repository|view",
-    "transition_frac.Repository|view->Commit|view",
-    "transition_frac.Repository|view->Issue|edit",
-    "transition_frac.Repository|view->PullRequest|edit",
-    "transition_frac.Repository|view->Repository|view",
-    "unique_artifact_frac"
-  ],
-  "num_generated": 500,
-  "num_real_benign": 500,
+  "comparison": {
+    "independent_markov": {
+      "results": "experiments/local_paper_additions_20260614/behavioral_prior_validation/independent_markov/results.json",
+      "root_cause_top_features": [
+        {
+          "absolute_effect_size": 1.1729287474434407,
+          "benign_mean": 0.06276564872259557,
+          "feature": "action_entropy",
+          "generated_mean": 0.3269036515513782,
+          "mean_difference": 0.26413800282878264
+        },
+        {
+          "absolute_effect_size": 1.098652842757358,
+          "benign_mean": 1176.348,
+          "feature": "delta_p50",
+          "generated_mean": 63.292,
+          "mean_difference": -1113.056
+        },
+        {
+          "absolute_effect_size": 0.9588607587921794,
+          "benign_mean": 0.10951952542808932,
+          "feature": "class_entropy",
+          "generated_mean": 0.46535030704547903,
+          "mean_difference": 0.3558307816173897
+        },
+        {
+          "absolute_effect_size": 0.9305137376832042,
+          "benign_mean": 0.8982891146034854,
+          "feature": "max_revisit_frac",
+          "generated_mean": 0.6633225049584296,
+          "mean_difference": -0.23496660964505578
+        },
+        {
+          "absolute_effect_size": 0.8352200115945526,
+          "benign_mean": 0.8822417910544225,
+          "feature": "same_artifact_step_frac",
+          "generated_mean": 0.6459543394443064,
+          "mean_difference": -0.2362874516101161
+        },
+        {
+          "absolute_effect_size": 0.38645637531693317,
+          "benign_mean": 6586.7235764432735,
+          "feature": "delta_std",
+          "generated_mean": 8675.052404312115,
+          "mean_difference": 2088.3288278688415
+        },
+        {
+          "absolute_effect_size": 0.3208550300732376,
+          "benign_mean": 8117.740800000001,
+          "feature": "delta_p90",
+          "generated_mean": 9926.728200000003,
+          "mean_difference": 1808.9874000000018
+        },
+        {
+          "absolute_effect_size": 0.08987178036944589,
+          "benign_mean": 0.055350899254068366,
+          "feature": "unique_artifact_frac",
+          "generated_mean": 0.04348761581685842,
+          "mean_difference": -0.011863283437209944
+        }
+      ],
+      "test_auc": 0.956229967948718,
+      "validation_auc": 0.9715
+    },
+    "template_bootstrap": {
+      "interpretation": "Near-random because coherent benign trace skeletons are preserved, matching the structural-parity evaluation path.",
+      "results": "experiments/local_paper_additions_20260614/behavioral_prior_validation/template_bootstrap/results.json",
+      "test_auc": 0.5164648183365028,
+      "validation_auc": 0.5021605868756909
+    }
+  },
   "status": "complete",
-  "target_fpr": 0.05,
-  "test_auc": 0.956229967948718,
-  "test_rates": {
-    "fn": 27,
-    "fp": 6,
-    "fpr": 0.057692307692307696,
-    "tn": 98,
-    "tp": 69,
-    "tpr": 0.71875
-  },
-  "validation_auc": 0.9715,
-  "validation_rates": {
-    "fn": 21,
-    "fp": 5,
-    "fpr": 0.05,
-    "tn": 95,
-    "tp": 79,
-    "tpr": 0.79
-  },
-  "validation_threshold": 0.3933418322767466
+  "verdict": "The high AUC belongs to the independent Markov sampler, not the prior structural-parity evaluation. The Markov sampler is off-distribution; structural parity remains behaviorally near-random by construction."
 }

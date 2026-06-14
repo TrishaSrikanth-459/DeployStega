@@ -15,6 +15,7 @@ import json
 import math
 import random
 import statistics
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Iterable, Optional
@@ -50,10 +51,21 @@ def load_event_trace(path: Path) -> list[Event]:
             if not line.strip():
                 continue
             obj = json.loads(line)
-            if isinstance(obj, dict) and event_time(obj) is not None:
-                events.append(obj)
+            if isinstance(obj, dict):
+                if "events" in obj and isinstance(obj["events"], list):
+                    for ev in obj["events"]:
+                        if isinstance(ev, dict) and event_time(ev) is not None:
+                            events.append(ev)
+                elif event_time(obj) is not None:
+                    events.append(obj)
     events.sort(key=lambda e: event_time(e) or 0.0)
     return events
+
+
+def normalized_trace_id(stem: str) -> str:
+    """Match common sender/receiver filename conventions for the same pair."""
+    stem = re.sub(r"^(trace|sender|receiver|covert|benign|parity|user)_", "", stem)
+    return stem
 
 
 def collect_traces(trace_dir: Path) -> dict[str, list[Event]]:
@@ -61,7 +73,8 @@ def collect_traces(trace_dir: Path) -> dict[str, list[Event]]:
     for path in sorted(trace_dir.glob("*.jsonl")):
         events = load_event_trace(path)
         if events:
-            traces[path.stem] = events
+            key = normalized_trace_id(path.stem)
+            traces[key] = events
     return traces
 
 
@@ -180,12 +193,23 @@ def run_pairwise(sender_dir: Path, receiver_dir: Path, *, seed: int) -> dict:
         labels.append(label)
         scores.append(score)
 
+    feature_summary = {}
+    feature_names = [k for k in rows[0] if k not in {"sender_id", "receiver_id", "label", "score"}]
+    for name in feature_names:
+        pos = [float(row[name]) for row in rows if row["label"] == 1]
+        neg = [float(row[name]) for row in rows if row["label"] == 0]
+        feature_summary[name] = {
+            "positive_mean": sum(pos) / len(pos) if pos else 0.0,
+            "negative_mean": sum(neg) / len(neg) if neg else 0.0,
+        }
+
     return {
         "status": "complete",
         "num_positive_pairs": len(common),
         "num_negative_pairs": len(common),
         "auc": auc(labels, scores),
         "score_description": "handcrafted co-access/timing risk score; higher means more pair-coupled",
+        "feature_summary": feature_summary,
         "rows": rows,
     }
 

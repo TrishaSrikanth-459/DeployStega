@@ -215,6 +215,36 @@ def write_jsonl(path: Path, rows: Iterable[Dict[str, Any]]) -> None:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def make_receiver_events(
+    rows: Sequence[Dict[str, Any]],
+    *,
+    payload_slots: Sequence[int],
+    rng: random.Random,
+) -> List[Dict[str, Any]]:
+    """Receiver trace used for pairwise coupling diagnostics.
+
+    Receiver logs are event logs, not decode summaries: the receiver reads the
+    payload-bearing artifacts after a plausible delay. Reliability metadata is
+    still recorded in the generation summary.
+    """
+    receiver_rows: List[Dict[str, Any]] = []
+    for out_idx, row_idx in enumerate(payload_slots):
+        source = rows[row_idx]
+        receiver = dict(source)
+        receiver["role"] = "receiver"
+        receiver["epoch"] = out_idx
+        receiver["action_type"] = "view"
+        receiver["timestamp"] = float(source.get("timestamp") or 0.0) + rng.randint(600, 24 * 3600)
+        receiver["semantic_content_type"] = f"{receiver.get('artifact_class', 'unknown')}:view"
+        receiver["paired_sender_timestamp"] = source.get("timestamp")
+        receiver["paired_sender_action_type"] = source.get("action_type") or source.get("action")
+        receiver.pop("payload_chunk_index", None)
+        receiver.pop("payload_bits", None)
+        receiver_rows.append(receiver)
+    receiver_rows.sort(key=lambda event: float(event.get("timestamp") or 0.0))
+    return receiver_rows
+
+
 def generate_selection_traces(
     *,
     benign_dir: Path,
@@ -336,21 +366,12 @@ def generate_selection_traces(
         verification_passed += int(ok)
 
         out_name = f"trace_{generated:06d}.jsonl"
-        recv_name = f"receiver_{generated:06d}.jsonl"
+        recv_name = out_name
         write_jsonl(sender_dir / out_name, rows)
-        write_jsonl(receiver_dir / recv_name, [{
-            "role": "receiver",
-            "user_key": user_key,
-            "experiment_id": experiment_id,
-            "secret_id": secret_id,
-            "encoding": retrieval_mode + "_selection_v1",
-            "decoded_secret": decoded,
-            "verification_passed": ok,
-            "payload_chunks": len(payload_bodies),
-            "source_template": template_path.name,
-        }])
+        write_jsonl(receiver_dir / recv_name, make_receiver_events(rows, payload_slots=slots[:needed], rng=rng))
         trace_reports.append({
             "trace": out_name,
+            "receiver_trace": recv_name,
             "secret_id": secret_id,
             "secret_bytes": len(secret_text.encode("utf-8")),
             "payload_chunks": len(payload_bodies),

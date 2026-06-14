@@ -1,0 +1,282 @@
+{
+  "classifier": "dependency-free z-scored nearest-centroid detector",
+  "diagnostic_scope": "behavior-only whole-trace template bootstrap matching the structural-parity evaluation path; no semantic encoder or receiver behavior",
+  "feature_count": 39,
+  "feature_names": [
+    "action_entropy",
+    "action_frac.comment",
+    "action_frac.create",
+    "action_frac.edit",
+    "action_frac.review",
+    "action_frac.unknown",
+    "action_frac.view",
+    "class_entropy",
+    "class_frac.Commit",
+    "class_frac.CommitComment",
+    "class_frac.Issue",
+    "class_frac.IssueComment",
+    "class_frac.PullRequest",
+    "class_frac.PullRequestComment",
+    "class_frac.Repository",
+    "delta_mean",
+    "delta_p50",
+    "delta_p90",
+    "delta_std",
+    "duration",
+    "max_revisit_frac",
+    "n_events",
+    "same_artifact_step_frac",
+    "transition_frac.Commit|view->Commit|view",
+    "transition_frac.Commit|view->PullRequest|edit",
+    "transition_frac.Commit|view->Repository|view",
+    "transition_frac.Issue|edit->Commit|view",
+    "transition_frac.Issue|edit->Issue|edit",
+    "transition_frac.Issue|edit->PullRequest|edit",
+    "transition_frac.Issue|edit->Repository|view",
+    "transition_frac.PullRequest|edit->Commit|view",
+    "transition_frac.PullRequest|edit->Issue|edit",
+    "transition_frac.PullRequest|edit->PullRequest|edit",
+    "transition_frac.PullRequest|edit->Repository|view",
+    "transition_frac.Repository|view->Commit|view",
+    "transition_frac.Repository|view->Issue|edit",
+    "transition_frac.Repository|view->PullRequest|edit",
+    "transition_frac.Repository|view->Repository|view",
+    "unique_artifact_frac"
+  ],
+  "mode": "template_bootstrap",
+  "num_generated": 500,
+  "num_real_benign": 500,
+  "status": "complete",
+  "target_fpr": 0.05,
+  "test_auc": 0.5164648183365028,
+  "test_rates": {
+    "fn": 94,
+    "fp": 2,
+    "fpr": 0.019417475728155338,
+    "tn": 101,
+    "tp": 3,
+    "tpr": 0.030927835051546393
+  },
+  "top_feature_diagnostics": [
+    {
+      "absolute_effect_size": 0.09703507119107424,
+      "benign_mean": 0.04337878787878788,
+      "feature": "transition_frac.Commit|view->Commit|view",
+      "generated_mean": 0.06521212121212122,
+      "mean_difference": 0.021833333333333343
+    },
+    {
+      "absolute_effect_size": 0.09521232278799219,
+      "benign_mean": 0.04432223046625404,
+      "feature": "class_frac.Commit",
+      "generated_mean": 0.06583021276595744,
+      "mean_difference": 0.021507982299703396
+    },
+    {
+      "absolute_effect_size": 0.08243068109342128,
+      "benign_mean": 0.8736036622135884,
+      "feature": "class_frac.Repository",
+      "generated_mean": 0.8468490646174353,
+      "mean_difference": -0.026754597596153173
+    },
+    {
+      "absolute_effect_size": 0.0703559580519679,
+      "benign_mean": 0.02958995204747369,
+      "feature": "transition_frac.Issue|edit->Issue|edit",
+      "generated_mean": 0.04126791505105635,
+      "mean_difference": 0.011677963003582658
+    },
+    {
+      "absolute_effect_size": 0.06384317373535794,
+      "benign_mean": 0.8528947327790413,
+      "feature": "transition_frac.Repository|view->Repository|view",
+      "generated_mean": 0.829939393939394,
+      "mean_difference": -0.022955338839647288
+    },
+    {
+      "absolute_effect_size": 0.06330889378329185,
+      "benign_mean": 2.197802197802198e-05,
+      "feature": "transition_frac.Issue|edit->Commit|view",
+      "generated_mean": 0.0,
+      "mean_difference": -2.197802197802198e-05
+    },
+    {
+      "absolute_effect_size": 0.05824481583637256,
+      "benign_mean": 0.055350899254068366,
+      "feature": "unique_artifact_frac",
+      "generated_mean": 0.06603914691655981,
+      "mean_difference": 0.010688247662491442
+    },
+    {
+      "absolute_effect_size": 0.05592067972740452,
+      "benign_mean": 0.0436538980235186,
+      "feature": "class_frac.Issue",
+      "generated_mean": 0.05379775823243696,
+      "mean_difference": 0.01014386020891836
+    },
+    {
+      "absolute_effect_size": 0.04461070010655066,
+      "benign_mean": 0.8982891146034854,
+      "feature": "max_revisit_frac",
+      "generated_mean": 0.8858099156812651,
+      "mean_difference": -0.01247919892222027
+    },
+    {
+      "absolute_effect_size": 0.0413400306577136,
+      "benign_mean": 1176.348,
+      "feature": "delta_p50",
+      "generated_mean": 1235.554,
+      "mean_difference": 59.20600000000013
+    },
+    {
+      "absolute_effect_size": 0.0409282118680237,
+      "benign_mean": 0.004713083359517058,
+      "feature": "transition_frac.PullRequest|edit->Issue|edit",
+      "generated_mean": 0.0040226987099422,
+      "mean_difference": -0.0006903846495748579
+    },
+    {
+      "absolute_effect_size": 0.03440368745597681,
+      "benign_mean": 0.038420209296638926,
+      "feature": "class_frac.PullRequest",
+      "generated_mean": 0.033522964384170295,
+      "mean_difference": -0.00489724491246863
+    },
+    {
+      "absolute_effect_size": 0.033892722784250325,
+      "benign_mean": 8117.740800000001,
+      "feature": "delta_p90",
+      "generated_mean": 8369.2404,
+      "mean_difference": 251.4995999999992
+    },
+    {
+      "absolute_effect_size": 0.03245270029840156,
+      "benign_mean": 0.008835214668418544,
+      "feature": "transition_frac.Issue|edit->Repository|view",
+      "generated_mean": 0.007737314932220935,
+      "mean_difference": -0.0010978997361976084
+    },
+    {
+      "absolute_effect_size": 0.0320428000426902,
+      "benign_mean": 323736.856,
+      "feature": "duration",
+      "generated_mean": 332147.314,
+      "mean_difference": 8410.457999999984
+    },
+    {
+      "absolute_effect_size": 0.03110700018815389,
+      "benign_mean": 0.00033404610622352553,
+      "feature": "transition_frac.Commit|view->PullRequest|edit",
+      "generated_mean": 0.00019224503095470837,
+      "mean_difference": -0.00014180107526881716
+    },
+    {
+      "absolute_effect_size": 0.03110700018815389,
+      "benign_mean": 0.00033404610622352553,
+      "feature": "transition_frac.PullRequest|edit->Commit|view",
+      "generated_mean": 0.00019224503095470837,
+      "mean_difference": -0.00014180107526881716
+    },
+    {
+      "absolute_effect_size": 0.03048279355317184,
+      "benign_mean": 3279.120305780285,
+      "feature": "delta_mean",
+      "generated_mean": 3359.915544247124,
+      "mean_difference": 80.79523846683924
+    },
+    {
+      "absolute_effect_size": 0.029511088544782942,
+      "benign_mean": 0.024237155247598143,
+      "feature": "transition_frac.PullRequest|edit->PullRequest|edit",
+      "generated_mean": 0.02074779722734495,
+      "mean_difference": -0.003489358020253193
+    },
+    {
+      "absolute_effect_size": 0.026855735304776446,
+      "benign_mean": 0.10951952542808932,
+      "feature": "class_entropy",
+      "generated_mean": 0.09938720997612291,
+      "mean_difference": -0.010132315451966412
+    },
+    {
+      "absolute_effect_size": 0.02466773434318878,
+      "benign_mean": 0.06276564872259557,
+      "feature": "action_entropy",
+      "generated_mean": 0.057285823772133024,
+      "mean_difference": -0.00547982495046255
+    },
+    {
+      "absolute_effect_size": 0.024218506272115754,
+      "benign_mean": 0.8822417910544225,
+      "feature": "same_artifact_step_frac",
+      "generated_mean": 0.8746466716500872,
+      "mean_difference": -0.0075951194043352155
+    },
+    {
+      "absolute_effect_size": 0.024103672052655917,
+      "benign_mean": 0.009379503426624828,
+      "feature": "transition_frac.Repository|view->Issue|edit",
+      "generated_mean": 0.008504575163398692,
+      "mean_difference": -0.0008749282632261358
+    },
+    {
+      "absolute_effect_size": 0.023828923145954736,
+      "benign_mean": 0.005071628783043837,
+      "feature": "transition_frac.Issue|edit->PullRequest|edit",
+      "generated_mean": 0.004628342779503795,
+      "mean_difference": -0.0004432860035400417
+    },
+    {
+      "absolute_effect_size": 0.02382783572506354,
+      "benign_mean": 0.000633089133089133,
+      "feature": "transition_frac.Commit|view->Repository|view",
+      "generated_mean": 0.0004444444444444444,
+      "mean_difference": -0.0001886446886446886
+    },
+    {
+      "absolute_effect_size": 0.023744383749537336,
+      "benign_mean": 0.008762869267080973,
+      "feature": "transition_frac.Repository|view->PullRequest|edit",
+      "generated_mean": 0.007990004941924972,
+      "mean_difference": -0.0007728643251560009
+    },
+    {
+      "absolute_effect_size": 0.022979078456031067,
+      "benign_mean": 98.804,
+      "feature": "n_events",
+      "generated_mean": 98.62,
+      "mean_difference": -0.1839999999999975
+    },
+    {
+      "absolute_effect_size": 0.02213879018375954,
+      "benign_mean": 0.0005909090909090908,
+      "feature": "transition_frac.Repository|view->Commit|view",
+      "generated_mean": 0.0004242424242424242,
+      "mean_difference": -0.00016666666666666663
+    },
+    {
+      "absolute_effect_size": 0.020860278027760262,
+      "benign_mean": 0.08207410732015752,
+      "feature": "action_frac.edit",
+      "generated_mean": 0.08732072261660725,
+      "mean_difference": 0.005246615296449736
+    },
+    {
+      "absolute_effect_size": 0.02086027802775993,
+      "benign_mean": 0.9179258926798425,
+      "feature": "action_frac.view",
+      "generated_mean": 0.9126792773833928,
+      "mean_difference": -0.005246615296449653
+    }
+  ],
+  "validation_auc": 0.5021605868756909,
+  "validation_rates": {
+    "fn": 101,
+    "fp": 4,
+    "fpr": 0.043010752688172046,
+    "tn": 89,
+    "tp": 6,
+    "tpr": 0.056074766355140186
+  },
+  "validation_threshold": 0.26197338841759077
+}

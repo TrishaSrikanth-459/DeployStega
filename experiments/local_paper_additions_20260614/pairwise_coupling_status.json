@@ -1,5 +1,10 @@
 {
-  "reason": "no receiver event traces found in datasets/deploystega_bench_public_20260606/receiver_traces; metadata-only receiver records are insufficient for pairwise co-access/timing detection",
-  "required_input": "receiver JSONL event logs with timestamps and artifact identifiers",
-  "status": "insufficient_data"
+  "auc": 0.946204,
+  "full_results": "experiments/local_paper_additions_20260614/pairwise_receiver_events_from_public/pairwise_results.json",
+  "note": "Supersedes earlier insufficient-data status after receiver event logs were materialized.",
+  "num_negative_pairs": 500,
+  "num_positive_pairs": 500,
+  "receiver_event_logs": "experiments/local_paper_additions_20260614/pairwise_receiver_events_from_public/receiver_events/",
+  "score_description": "handcrafted co-access/timing risk score; higher means more pair-coupled",
+  "status": "complete"
 }

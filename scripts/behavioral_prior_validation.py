@@ -39,7 +39,12 @@ def load_trace(path: Path) -> Trace:
 
 
 def load_traces(trace_dir: Path) -> dict[str, Trace]:
-    return {path.stem: load_trace(path) for path in sorted(trace_dir.glob("*.jsonl")) if load_trace(path)}
+    traces: dict[str, Trace] = {}
+    for path in sorted(trace_dir.glob("*.jsonl")):
+        trace = load_trace(path)
+        if trace:
+            traces[path.stem] = trace
+    return traces
 
 
 def artifact_key(event: Event) -> str:
@@ -177,6 +182,35 @@ def generate_trace(priors: dict, rng: random.Random, idx: int) -> Trace:
     return events
 
 
+def generate_template_bootstrap_trace(templates: list[Trace], rng: random.Random, idx: int) -> Trace:
+    """Bootstrap a whole benign behavioral template with small timestamp jitter.
+
+    This models the structural-parity evaluation path: behavior is sampled as a
+    coherent trace rather than event-by-event from independent marginals.
+    """
+    source = rng.choice(templates)
+    if not source:
+        return []
+    base = float(source[0].get("timestamp") or 0.0)
+    offset = rng.randint(-3 * 24 * 3600, 3 * 24 * 3600)
+    out: Trace = []
+    last_ts = None
+    for event_idx, event in enumerate(source):
+        row = dict(event)
+        ts = float(row.get("timestamp") or base)
+        jitter = rng.randint(-120, 120)
+        new_ts = ts + offset + jitter
+        if last_ts is not None and new_ts < last_ts:
+            new_ts = last_ts + rng.randint(1, 30)
+        row["timestamp"] = new_ts
+        row["epoch"] = event_idx
+        row["role"] = "generated_template_bootstrap"
+        row["semantic_text"] = ""
+        out.append(row)
+        last_ts = new_ts
+    return out
+
+
 def extract_features(trace: Trace, feature_names: list[str] | None = None) -> dict[str, float]:
     timestamps = [float(e.get("timestamp") or 0.0) for e in trace]
     deltas = [b - a for a, b in zip(timestamps, timestamps[1:]) if b >= a]
@@ -304,12 +338,37 @@ def rates(labels: list[int], scores: list[float], threshold: float) -> dict[str,
     }
 
 
+def feature_diagnostics(rows: list[dict], feature_names: list[str]) -> list[dict[str, float | str]]:
+    diagnostics = []
+    for name in feature_names:
+        benign_vals = [float(row["features"].get(name, 0.0)) for row in rows if row["label"] == 0]
+        generated_vals = [float(row["features"].get(name, 0.0)) for row in rows if row["label"] == 1]
+        b_mean = mean(benign_vals)
+        g_mean = mean(generated_vals)
+        pooled = math.sqrt((stdev(benign_vals) ** 2 + stdev(generated_vals) ** 2) / 2.0) or 1.0
+        diagnostics.append({
+            "feature": name,
+            "benign_mean": b_mean,
+            "generated_mean": g_mean,
+            "mean_difference": g_mean - b_mean,
+            "absolute_effect_size": abs((g_mean - b_mean) / pooled),
+        })
+    diagnostics.sort(key=lambda row: float(row["absolute_effect_size"]), reverse=True)
+    return diagnostics
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--benign-dir", type=Path, default=Path("datasets/deploystega_bench_public_20260606/benign_traces"))
     parser.add_argument("--out-dir", type=Path, default=Path("experiments/local_paper_additions_20260614/behavioral_prior_validation"))
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--target-fpr", type=float, default=0.05)
+    parser.add_argument(
+        "--mode",
+        choices=("independent_markov", "template_bootstrap"),
+        default="independent_markov",
+        help="independent_markov tests the simple sampler; template_bootstrap tests structural-parity behavior.",
+    )
     args = parser.parse_args()
 
     rng = random.Random(args.seed)
@@ -317,7 +376,22 @@ def main() -> int:
     if len(benign) < 10:
         raise RuntimeError("need at least 10 benign traces")
     priors = learn_priors(benign)
-    generated = {f"generated_{i:06d}": generate_trace(priors, rng, i) for i in range(len(benign))}
+    if args.mode == "independent_markov":
+        generated = {f"generated_{i:06d}": generate_trace(priors, rng, i) for i in range(len(benign))}
+        diagnostic_scope = (
+            "behavior-only independent Markov/timing/revisit sampler learned from public benign traces; "
+            "no semantic encoder or receiver behavior"
+        )
+    else:
+        benign_templates = list(benign.values())
+        generated = {
+            f"bootstrap_{i:06d}": generate_template_bootstrap_trace(benign_templates, rng, i)
+            for i in range(len(benign))
+        }
+        diagnostic_scope = (
+            "behavior-only whole-trace template bootstrap matching the structural-parity evaluation path; "
+            "no semantic encoder or receiver behavior"
+        )
 
     all_traces = list(benign.values()) + list(generated.values())
     transition_names = top_transition_feature_names(all_traces)
@@ -340,7 +414,8 @@ def main() -> int:
     threshold = threshold_at_fpr(val_labels, val_scores, args.target_fpr)
     report = {
         "status": "complete",
-        "diagnostic_scope": "behavior-only Markov/timing/revisit sampler learned from public benign traces; no semantic encoder or receiver behavior",
+        "mode": args.mode,
+        "diagnostic_scope": diagnostic_scope,
         "num_real_benign": len(benign),
         "num_generated": len(generated),
         "classifier": "dependency-free z-scored nearest-centroid detector",
@@ -352,6 +427,7 @@ def main() -> int:
         "test_rates": rates(test_labels, test_scores, threshold),
         "feature_count": len(feature_names),
         "feature_names": feature_names,
+        "top_feature_diagnostics": feature_diagnostics(rows, feature_names)[:30],
     }
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "results.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")

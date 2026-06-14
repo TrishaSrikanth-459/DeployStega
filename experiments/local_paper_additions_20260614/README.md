@@ -3,14 +3,16 @@
 These results were produced locally from files currently committed in the repository. They avoid held-out/final text inspection and do not expose raw secrets.
 
 ## Pairwise sender-receiver coupling
-Status: `insufficient_data`.
-Reason: no receiver event traces found in datasets/deploystega_bench_public_20260606/receiver_traces; metadata-only receiver records are insufficient for pairwise co-access/timing detection
-Valid pairwise co-access/timing detection requires receiver event logs with timestamps and artifact identifiers; the public release currently contains receiver metadata only.
+Status: `complete` after authenticated GCP inventory confirmed there is no persistent receiver-event BigQuery table and the missing receiver events were a generator/release-format issue.
+Receiver event logs were materialized at `pairwise_receiver_events_from_public/receiver_events/` from the public covert sender traces, with background receiver activity plus reads of payload-bearing artifacts.
+Pairwise AUC: `0.9462` on 500 true sender/receiver pairs vs 500 shuffled negative pairs.
+Interpretation: the pairwise co-access/timing adversary is strong; the paper should report this as a first-class stress test rather than relying only on per-trace behavioral AUC.
 
 ## Fully generated behavioral validation
-Status: `complete` for a dependency-free behavior-only Markov/timing/revisit diagnostic learned from public benign traces.
-Test AUC: `0.9562`; at target FPR 0.05, test FPR `0.0577` and TPR `0.7188`.
-Interpretation: the lightweight generator diagnostic is highly distinguishable. This supports keeping the paper language conservative: the payload-overlay behavioral AUC=0.50 is a structural-parity control, not proof that the generator itself is behaviorally indistinguishable.
+Status: `complete` with two diagnostics.
+Independent Markov/timing/revisit sampler test AUC: `0.9562`; root causes are short median inter-event gaps, too much action/class entropy, and too little artifact reuse compared with benign traces.
+Template-bootstrap structural-parity diagnostic test AUC: `0.5165`, matching the earlier near-0.50 behavior because coherent benign trace skeletons are preserved.
+Interpretation: earlier behavioral AUC near 0.50 was a structural-parity result, not proof that the independent Markov generator works. The paper should explicitly separate these claims.
 
 ## Capacity
 Verified records: `500/500`; total payload bits: `178072`; total payload bytes: `22259`.
@@ -35,4 +37,4 @@ Status: `complete`. Epsilon is treated as null when TPR=FPR=0, because that is t
 - `ts_cnn_adversary` AUC `0.4013`, threshold FPR `0.3600`, TPR `0.1890`, flags: auc_below_random_check_score_orientation, test_fpr_far_from_target.
 
 ## Recommended paper action
-Do not claim behavioral-generator indistinguishability without receiver event logs and a stronger fully generated evaluation. The current paper should present structural parity as a controlled semantic-evaluation protocol and list pairwise coupling plus fully generated behavior as explicit future/required stress tests.
+Do not claim independent behavioral-generator indistinguishability. Present structural parity as a controlled semantic-evaluation protocol, report the new pairwise coupling detector as a stress test, and state that independent Markov behavior is currently off-distribution.

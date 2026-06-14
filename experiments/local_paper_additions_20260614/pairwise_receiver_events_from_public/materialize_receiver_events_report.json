@@ -1,0 +1,1414 @@
+{
+  "background_fraction": 1.0,
+  "benign_background_dir": "datasets/deploystega_bench_public_20260606/benign_traces",
+  "lag_max_seconds": 86400,
+  "lag_min_seconds": 600,
+  "num_receiver_traces": 500,
+  "payload_policy": "all events with semantic_text/semantic_content; fallback to write-like actions; fallback to all events",
+  "receiver_dir": "experiments/local_paper_additions_20260614/pairwise_receiver_events_from_public/receiver_events",
+  "seed": 42,
+  "sender_dir": "datasets/deploystega_bench_public_20260606/covert_traces",
+  "status": "complete",
+  "traces": [
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000000.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000001.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000002.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000003.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000004.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000005.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000006.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000007.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000008.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000009.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000010.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000011.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000012.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000013.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000014.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000015.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000016.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000017.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000018.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000019.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000020.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000021.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000022.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000023.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000024.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000025.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000026.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000027.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000028.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000029.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000030.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000031.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000032.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000033.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000034.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000035.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000036.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000037.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000038.jsonl"
+    },
+    {
+      "background_receiver_events": 90,
+      "payload_receiver_reads": 90,
+      "receiver_events": 180,
+      "sender_events": 90,
+      "trace": "covert_000039.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000040.jsonl"
+    },
+    {
+      "background_receiver_events": 99,
+      "payload_receiver_reads": 99,
+      "receiver_events": 198,
+      "sender_events": 99,
+      "trace": "covert_000041.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000042.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 150,
+      "sender_events": 100,
+      "trace": "covert_000043.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000044.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000045.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000046.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000047.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000048.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000049.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000050.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000051.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000052.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000053.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000054.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000055.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000056.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000057.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000058.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000059.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000060.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000061.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000062.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000063.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000064.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000065.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000066.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000067.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000068.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000069.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000070.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000071.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000072.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000073.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 189,
+      "sender_events": 100,
+      "trace": "covert_000074.jsonl"
+    },
+    {
+      "background_receiver_events": 50,
+      "payload_receiver_reads": 50,
+      "receiver_events": 100,
+      "sender_events": 50,
+      "trace": "covert_000075.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 150,
+      "sender_events": 100,
+      "trace": "covert_000076.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000077.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000078.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000079.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000080.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000081.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000082.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000083.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000084.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000085.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000086.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000087.jsonl"
+    },
+    {
+      "background_receiver_events": 99,
+      "payload_receiver_reads": 99,
+      "receiver_events": 198,
+      "sender_events": 99,
+      "trace": "covert_000088.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000089.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000090.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000091.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000092.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000093.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000094.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000095.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000096.jsonl"
+    },
+    {
+      "background_receiver_events": 94,
+      "payload_receiver_reads": 94,
+      "receiver_events": 188,
+      "sender_events": 94,
+      "trace": "covert_000097.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000098.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000099.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000100.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 192,
+      "sender_events": 100,
+      "trace": "covert_000101.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 199,
+      "sender_events": 100,
+      "trace": "covert_000102.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000103.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000104.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000105.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 150,
+      "sender_events": 100,
+      "trace": "covert_000106.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000107.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000108.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000109.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000110.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000111.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000112.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000113.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000114.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000115.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000116.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000117.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000118.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000119.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000120.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 150,
+      "sender_events": 100,
+      "trace": "covert_000121.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000122.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000123.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000124.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000125.jsonl"
+    },
+    {
+      "background_receiver_events": 22,
+      "payload_receiver_reads": 22,
+      "receiver_events": 44,
+      "sender_events": 22,
+      "trace": "covert_000126.jsonl"
+    },
+    {
+      "background_receiver_events": 95,
+      "payload_receiver_reads": 95,
+      "receiver_events": 190,
+      "sender_events": 95,
+      "trace": "covert_000127.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000128.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000129.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000130.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000131.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000132.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000133.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000134.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000135.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000136.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000137.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000138.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 148,
+      "sender_events": 100,
+      "trace": "covert_000139.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000140.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000141.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000142.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000143.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000144.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000145.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000146.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000147.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000148.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000149.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000150.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000151.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000152.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000153.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000154.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 186,
+      "sender_events": 100,
+      "trace": "covert_000155.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 150,
+      "sender_events": 100,
+      "trace": "covert_000156.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000157.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000158.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000159.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000160.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000161.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000162.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000163.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000164.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000165.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000166.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000167.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000168.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000169.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000170.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000171.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000172.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000173.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000174.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000175.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000176.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000177.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000178.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000179.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000180.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000181.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000182.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000183.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000184.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000185.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000186.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000187.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000188.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000189.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000190.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000191.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000192.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000193.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000194.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000195.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000196.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000197.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000198.jsonl"
+    },
+    {
+      "background_receiver_events": 100,
+      "payload_receiver_reads": 100,
+      "receiver_events": 200,
+      "sender_events": 100,
+      "trace": "covert_000199.jsonl"
+    }
+  ]
+}
