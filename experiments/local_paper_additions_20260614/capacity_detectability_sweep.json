@@ -1,0 +1,428 @@
+{
+  "models": [
+    {
+      "bins": [
+        {
+          "auc_vs_all_benign": 0.529031198686371,
+          "bin_index": 0,
+          "bits_max": 240.0,
+          "bits_min": 128.0,
+          "mean_benign_score": 0.4798374015373294,
+          "mean_covert_score": 0.49666705153738977,
+          "n_benign": 870,
+          "n_covert": 35,
+          "operating_point": {
+            "fn": 33,
+            "fp": 60,
+            "fpr": 0.06896551724137931,
+            "tn": 810,
+            "tp": 2,
+            "tpr": 0.05714285714285714
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.6028735632183908,
+          "bin_index": 1,
+          "bits_max": 312.0,
+          "bits_min": 240.0,
+          "mean_benign_score": 0.4798374015373294,
+          "mean_covert_score": 0.5267757969146705,
+          "n_benign": 870,
+          "n_covert": 33,
+          "operating_point": {
+            "fn": 27,
+            "fp": 60,
+            "fpr": 0.06896551724137931,
+            "tn": 810,
+            "tp": 6,
+            "tpr": 0.18181818181818182
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.5578735632183908,
+          "bin_index": 2,
+          "bits_max": 442.0,
+          "bits_min": 312.0,
+          "mean_benign_score": 0.4798374015373294,
+          "mean_covert_score": 0.5157916421722601,
+          "n_benign": 870,
+          "n_covert": 40,
+          "operating_point": {
+            "fn": 34,
+            "fp": 60,
+            "fpr": 0.06896551724137931,
+            "tn": 810,
+            "tp": 6,
+            "tpr": 0.15
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.5512931034482759,
+          "bin_index": 3,
+          "bits_max": 640.0,
+          "bits_min": 442.0,
+          "mean_benign_score": 0.4798374015373294,
+          "mean_covert_score": 0.5016034453771316,
+          "n_benign": 870,
+          "n_covert": 36,
+          "operating_point": {
+            "fn": 33,
+            "fp": 60,
+            "fpr": 0.06896551724137931,
+            "tn": 810,
+            "tp": 3,
+            "tpr": 0.08333333333333333
+          }
+        }
+      ],
+      "capacity_overlap_fraction_of_positive_test": 0.16551724137931034,
+      "covert_score_payload_bits_pearson": -0.016181280484195426,
+      "model": "baseline_cross_lr",
+      "n_benign": 870,
+      "n_covert_with_capacity_overlap": 144,
+      "n_test_rows": 1740,
+      "overall_test_auc_from_scores": 0.5681477077553178,
+      "status": "complete"
+    },
+    {
+      "bins": [
+        {
+          "auc_vs_all_benign": 0.5217405582922824,
+          "bin_index": 0,
+          "bits_max": 240.0,
+          "bits_min": 128.0,
+          "mean_benign_score": 0.46157028218694884,
+          "mean_covert_score": 0.5345816326530611,
+          "n_benign": 870,
+          "n_covert": 35,
+          "operating_point": {
+            "fn": 32,
+            "fp": 33,
+            "fpr": 0.03793103448275862,
+            "tn": 837,
+            "tp": 3,
+            "tpr": 0.08571428571428572
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.525896900034831,
+          "bin_index": 1,
+          "bits_max": 312.0,
+          "bits_min": 240.0,
+          "mean_benign_score": 0.46157028218694884,
+          "mean_covert_score": 0.5264433221099888,
+          "n_benign": 870,
+          "n_covert": 33,
+          "operating_point": {
+            "fn": 29,
+            "fp": 33,
+            "fpr": 0.03793103448275862,
+            "tn": 837,
+            "tp": 4,
+            "tpr": 0.12121212121212122
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.6585632183908046,
+          "bin_index": 2,
+          "bits_max": 442.0,
+          "bits_min": 312.0,
+          "mean_benign_score": 0.46157028218694884,
+          "mean_covert_score": 0.564445171957672,
+          "n_benign": 870,
+          "n_covert": 40,
+          "operating_point": {
+            "fn": 33,
+            "fp": 33,
+            "fpr": 0.03793103448275862,
+            "tn": 837,
+            "tp": 7,
+            "tpr": 0.175
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.62779374201788,
+          "bin_index": 3,
+          "bits_max": 640.0,
+          "bits_min": 442.0,
+          "mean_benign_score": 0.46157028218694884,
+          "mean_covert_score": 0.5193640138154028,
+          "n_benign": 870,
+          "n_covert": 36,
+          "operating_point": {
+            "fn": 33,
+            "fp": 33,
+            "fpr": 0.03793103448275862,
+            "tn": 837,
+            "tp": 3,
+            "tpr": 0.08333333333333333
+          }
+        }
+      ],
+      "capacity_overlap_fraction_of_positive_test": 0.16551724137931034,
+      "covert_score_payload_bits_pearson": -0.015415230759655186,
+      "model": "baseline_cross_rf",
+      "n_benign": 870,
+      "n_covert_with_capacity_overlap": 144,
+      "n_test_rows": 1740,
+      "overall_test_auc_from_scores": 0.578518958911349,
+      "status": "complete"
+    },
+    {
+      "bins": [
+        {
+          "auc_vs_all_benign": 0.4560262725779967,
+          "bin_index": 0,
+          "bits_max": 240.0,
+          "bits_min": 128.0,
+          "mean_benign_score": 0.5022528961551854,
+          "mean_covert_score": 0.5000472946462834,
+          "n_benign": 870,
+          "n_covert": 35,
+          "operating_point": {
+            "fn": 35,
+            "fp": 0,
+            "fpr": 0.0,
+            "tn": 870,
+            "tp": 0,
+            "tpr": 0.0
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.41978404737025427,
+          "bin_index": 1,
+          "bits_max": 312.0,
+          "bits_min": 240.0,
+          "mean_benign_score": 0.5022528961551854,
+          "mean_covert_score": 0.49904325155665585,
+          "n_benign": 870,
+          "n_covert": 33,
+          "operating_point": {
+            "fn": 33,
+            "fp": 0,
+            "fpr": 0.0,
+            "tn": 870,
+            "tp": 0,
+            "tpr": 0.0
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.4099712643678161,
+          "bin_index": 2,
+          "bits_max": 442.0,
+          "bits_min": 312.0,
+          "mean_benign_score": 0.5022528961551854,
+          "mean_covert_score": 0.49795063560035874,
+          "n_benign": 870,
+          "n_covert": 40,
+          "operating_point": {
+            "fn": 40,
+            "fp": 0,
+            "fpr": 0.0,
+            "tn": 870,
+            "tp": 0,
+            "tpr": 0.0
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.47921455938697316,
+          "bin_index": 3,
+          "bits_max": 640.0,
+          "bits_min": 442.0,
+          "mean_benign_score": 0.5022528961551854,
+          "mean_covert_score": 0.5001336753685819,
+          "n_benign": 870,
+          "n_covert": 36,
+          "operating_point": {
+            "fn": 36,
+            "fp": 0,
+            "fpr": 0.0,
+            "tn": 870,
+            "tp": 0,
+            "tpr": 0.0
+          }
+        }
+      ],
+      "capacity_overlap_fraction_of_positive_test": 0.16551724137931034,
+      "covert_score_payload_bits_pearson": 0.010697854584651736,
+      "model": "baseline_cross_svm",
+      "n_benign": 870,
+      "n_covert_with_capacity_overlap": 144,
+      "n_test_rows": 1740,
+      "overall_test_auc_from_scores": 0.427461355529132,
+      "status": "complete"
+    },
+    {
+      "bins": [
+        {
+          "auc_vs_all_benign": 0.4949261083743842,
+          "bin_index": 0,
+          "bits_max": 240.0,
+          "bits_min": 128.0,
+          "mean_benign_score": 0.5002287782034909,
+          "mean_covert_score": 0.5001955026455026,
+          "n_benign": 870,
+          "n_covert": 35,
+          "operating_point": {
+            "fn": 34,
+            "fp": 5,
+            "fpr": 0.005747126436781609,
+            "tn": 865,
+            "tp": 1,
+            "tpr": 0.02857142857142857
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.5152734238941136,
+          "bin_index": 1,
+          "bits_max": 312.0,
+          "bits_min": 240.0,
+          "mean_benign_score": 0.5002287782034909,
+          "mean_covert_score": 0.500587822671156,
+          "n_benign": 870,
+          "n_covert": 33,
+          "operating_point": {
+            "fn": 33,
+            "fp": 5,
+            "fpr": 0.005747126436781609,
+            "tn": 865,
+            "tp": 0,
+            "tpr": 0.0
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.4946551724137931,
+          "bin_index": 2,
+          "bits_max": 442.0,
+          "bits_min": 312.0,
+          "mean_benign_score": 0.5002287782034909,
+          "mean_covert_score": 0.4981477843915344,
+          "n_benign": 870,
+          "n_covert": 40,
+          "operating_point": {
+            "fn": 40,
+            "fp": 5,
+            "fpr": 0.005747126436781609,
+            "tn": 865,
+            "tp": 0,
+            "tpr": 0.0
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.4873084291187739,
+          "bin_index": 3,
+          "bits_max": 640.0,
+          "bits_min": 442.0,
+          "mean_benign_score": 0.5002287782034909,
+          "mean_covert_score": 0.49874735449735447,
+          "n_benign": 870,
+          "n_covert": 36,
+          "operating_point": {
+            "fn": 36,
+            "fp": 5,
+            "fpr": 0.005747126436781609,
+            "tn": 865,
+            "tp": 0,
+            "tpr": 0.0
+          }
+        }
+      ],
+      "capacity_overlap_fraction_of_positive_test": 0.16551724137931034,
+      "covert_score_payload_bits_pearson": -0.05089446063674683,
+      "model": "behavioral_only_rf",
+      "n_benign": 870,
+      "n_covert_with_capacity_overlap": 144,
+      "n_test_rows": 1740,
+      "overall_test_auc_from_scores": 0.5,
+      "status": "complete"
+    },
+    {
+      "bins": [
+        {
+          "auc_vs_all_benign": 0.6079310344827586,
+          "bin_index": 0,
+          "bits_max": 240.0,
+          "bits_min": 128.0,
+          "mean_benign_score": 0.461059896170241,
+          "mean_covert_score": 0.5393519824091253,
+          "n_benign": 870,
+          "n_covert": 35,
+          "operating_point": {
+            "fn": 30,
+            "fp": 30,
+            "fpr": 0.034482758620689655,
+            "tn": 840,
+            "tp": 5,
+            "tpr": 0.14285714285714285
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.530355276907001,
+          "bin_index": 1,
+          "bits_max": 312.0,
+          "bits_min": 240.0,
+          "mean_benign_score": 0.461059896170241,
+          "mean_covert_score": 0.5164351050184384,
+          "n_benign": 870,
+          "n_covert": 33,
+          "operating_point": {
+            "fn": 30,
+            "fp": 30,
+            "fpr": 0.034482758620689655,
+            "tn": 840,
+            "tp": 3,
+            "tpr": 0.09090909090909091
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.5611494252873563,
+          "bin_index": 2,
+          "bits_max": 442.0,
+          "bits_min": 312.0,
+          "mean_benign_score": 0.461059896170241,
+          "mean_covert_score": 0.55638125,
+          "n_benign": 870,
+          "n_covert": 40,
+          "operating_point": {
+            "fn": 34,
+            "fp": 30,
+            "fpr": 0.034482758620689655,
+            "tn": 840,
+            "tp": 6,
+            "tpr": 0.15
+          }
+        },
+        {
+          "auc_vs_all_benign": 0.5700031928480205,
+          "bin_index": 3,
+          "bits_max": 640.0,
+          "bits_min": 442.0,
+          "mean_benign_score": 0.461059896170241,
+          "mean_covert_score": 0.5123138594944151,
+          "n_benign": 870,
+          "n_covert": 36,
+          "operating_point": {
+            "fn": 34,
+            "fp": 30,
+            "fpr": 0.034482758620689655,
+            "tn": 840,
+            "tp": 2,
+            "tpr": 0.05555555555555555
+          }
+        }
+      ],
+      "capacity_overlap_fraction_of_positive_test": 0.16551724137931034,
+      "covert_score_payload_bits_pearson": -0.0403277418493413,
+      "model": "semantic_only_rf",
+      "n_benign": 870,
+      "n_covert_with_capacity_overlap": 144,
+      "n_test_rows": 1740,
+      "overall_test_auc_from_scores": 0.5726364116792179,
+      "status": "complete"
+    }
+  ],
+  "receiver_capacity_records": 500,
+  "scope": "post-hoc capacity sweep using frozen test scores and public receiver metadata overlap; no adversary retraining",
+  "score_root": "experiments/freeze_final_payload_overlay_20260604/nonbert_payload_overlay",
+  "status": "complete"
+}

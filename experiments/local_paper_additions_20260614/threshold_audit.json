@@ -1,0 +1,401 @@
+{
+  "interpretation": "epsilon is set to null when TPR=FPR=0 because that is threshold degeneracy, not indistinguishability",
+  "models": [
+    {
+      "best_youden_test_point": {
+        "epsilon": 0.11191776469490278,
+        "fn": 190,
+        "fp": 608,
+        "fpr": 0.6988505747126437,
+        "predicted_positive_rate": 0.7402298850574712,
+        "single_class_prediction": false,
+        "threshold": 0.45312520678487506,
+        "tn": 262,
+        "tp": 680,
+        "tpr": 0.7816091954022989
+      },
+      "classifier": "logistic",
+      "epsilon_at_threshold_or_null": 0.578477903152996,
+      "features": "cross",
+      "flags": [],
+      "name": "baseline_cross_lr",
+      "nearest_test_point_to_target_fpr": {
+        "epsilon": 0.7266596604606537,
+        "fn": 779,
+        "fp": 44,
+        "fpr": 0.05057471264367816,
+        "predicted_positive_rate": 0.07758620689655173,
+        "single_class_prediction": false,
+        "threshold": 0.6077036521762216,
+        "tn": 826,
+        "tp": 91,
+        "tpr": 0.10459770114942529
+      },
+      "num_non_degenerate_test_thresholds": 944,
+      "recomputed_test_auc": 0.5681477077553178,
+      "reported_auc": 0.5681477077553178,
+      "test_rates_at_threshold": {
+        "fn": 763,
+        "fp": 60,
+        "fpr": 0.06896551724137931,
+        "predicted_positive_rate": 0.09597701149425288,
+        "single_class_prediction": false,
+        "tn": 810,
+        "tp": 107,
+        "tpr": 0.12298850574712644
+      },
+      "validation_rates_at_threshold": {
+        "fn": 366,
+        "fp": 20,
+        "fpr": 0.04926108374384237,
+        "predicted_positive_rate": 0.07389162561576355,
+        "single_class_prediction": false,
+        "tn": 386,
+        "tp": 40,
+        "tpr": 0.09852216748768473
+      },
+      "validation_threshold": 0.5958486036790429
+    },
+    {
+      "best_youden_test_point": {
+        "epsilon": 2.7598469677667543,
+        "fn": 791,
+        "fp": 5,
+        "fpr": 0.005747126436781609,
+        "predicted_positive_rate": 0.04827586206896552,
+        "single_class_prediction": false,
+        "threshold": 0.566388888888889,
+        "tn": 865,
+        "tp": 79,
+        "tpr": 0.09080459770114943
+      },
+      "classifier": "rf",
+      "epsilon_at_threshold_or_null": 1.1574347110821535,
+      "features": "cross",
+      "flags": [],
+      "name": "baseline_cross_rf",
+      "nearest_test_point_to_target_fpr": {
+        "epsilon": 0.9519966734942664,
+        "fn": 756,
+        "fp": 44,
+        "fpr": 0.05057471264367816,
+        "predicted_positive_rate": 0.09080459770114943,
+        "single_class_prediction": false,
+        "threshold": 0.5379444444444446,
+        "tn": 826,
+        "tp": 114,
+        "tpr": 0.1310344827586207
+      },
+      "num_non_degenerate_test_thresholds": 865,
+      "recomputed_test_auc": 0.578518958911349,
+      "reported_auc": 0.578518958911349,
+      "test_rates_at_threshold": {
+        "fn": 765,
+        "fp": 33,
+        "fpr": 0.03793103448275862,
+        "predicted_positive_rate": 0.07931034482758621,
+        "single_class_prediction": false,
+        "tn": 837,
+        "tp": 105,
+        "tpr": 0.1206896551724138
+      },
+      "validation_rates_at_threshold": {
+        "fn": 364,
+        "fp": 16,
+        "fpr": 0.03940886699507389,
+        "predicted_positive_rate": 0.07142857142857142,
+        "single_class_prediction": false,
+        "tn": 390,
+        "tp": 42,
+        "tpr": 0.10344827586206896
+      },
+      "validation_threshold": 0.5403412698412697
+    },
+    {
+      "best_youden_test_point": {
+        "epsilon": null,
+        "fn": 870,
+        "fp": 0,
+        "fpr": 0.0,
+        "predicted_positive_rate": 0.0,
+        "single_class_prediction": true,
+        "threshold": 0.5329925597710492,
+        "tn": 870,
+        "tp": 0,
+        "tpr": 0.0
+      },
+      "classifier": "svm",
+      "epsilon_at_threshold_or_null": null,
+      "features": "cross",
+      "flags": [
+        "operating_point_single_class",
+        "epsilon_zero_is_degenerate_not_indistinguishable",
+        "auc_below_random_check_score_orientation"
+      ],
+      "name": "baseline_cross_svm",
+      "nearest_test_point_to_target_fpr": {
+        "epsilon": -10.831226752765701,
+        "fn": 870,
+        "fp": 44,
+        "fpr": 0.05057471264367816,
+        "predicted_positive_rate": 0.02528735632183908,
+        "single_class_prediction": false,
+        "threshold": 0.5206558335581383,
+        "tn": 826,
+        "tp": 0,
+        "tpr": 0.0
+      },
+      "num_non_degenerate_test_thresholds": 159,
+      "recomputed_test_auc": 0.427461355529132,
+      "reported_auc": 0.427461355529132,
+      "test_rates_at_threshold": {
+        "fn": 870,
+        "fp": 0,
+        "fpr": 0.0,
+        "predicted_positive_rate": 0.0,
+        "single_class_prediction": true,
+        "tn": 870,
+        "tp": 0,
+        "tpr": 0.0
+      },
+      "validation_rates_at_threshold": {
+        "fn": 406,
+        "fp": 1,
+        "fpr": 0.0024630541871921183,
+        "predicted_positive_rate": 0.0012315270935960591,
+        "single_class_prediction": false,
+        "tn": 405,
+        "tp": 0,
+        "tpr": 0.0
+      },
+      "validation_threshold": 0.5381654539584985
+    },
+    {
+      "best_youden_test_point": {
+        "epsilon": null,
+        "fn": 870,
+        "fp": 0,
+        "fpr": 0.0,
+        "predicted_positive_rate": 0.0,
+        "single_class_prediction": true,
+        "threshold": 0.5767777777787776,
+        "tn": 870,
+        "tp": 0,
+        "tpr": 0.0
+      },
+      "classifier": "rf",
+      "epsilon_at_threshold_or_null": 0.0,
+      "features": "behavioral",
+      "flags": [],
+      "name": "behavioral_only_rf",
+      "nearest_test_point_to_target_fpr": {
+        "epsilon": 0.0,
+        "fn": 826,
+        "fp": 44,
+        "fpr": 0.05057471264367816,
+        "predicted_positive_rate": 0.05057471264367816,
+        "single_class_prediction": false,
+        "threshold": 0.5347301587301587,
+        "tn": 826,
+        "tp": 44,
+        "tpr": 0.05057471264367816
+      },
+      "num_non_degenerate_test_thresholds": 861,
+      "recomputed_test_auc": 0.5,
+      "reported_auc": 0.5,
+      "test_rates_at_threshold": {
+        "fn": 865,
+        "fp": 5,
+        "fpr": 0.005747126436781609,
+        "predicted_positive_rate": 0.005747126436781609,
+        "single_class_prediction": false,
+        "tn": 865,
+        "tp": 5,
+        "tpr": 0.005747126436781609
+      },
+      "validation_rates_at_threshold": {
+        "fn": 405,
+        "fp": 1,
+        "fpr": 0.0024630541871921183,
+        "predicted_positive_rate": 0.0024630541871921183,
+        "single_class_prediction": false,
+        "tn": 405,
+        "tp": 1,
+        "tpr": 0.0024630541871921183
+      },
+      "validation_threshold": 0.5613333333333335
+    },
+    {
+      "best_youden_test_point": {
+        "epsilon": 0.08616597736808541,
+        "fn": 10,
+        "fp": 789,
+        "fpr": 0.906896551724138,
+        "predicted_positive_rate": 0.9477011494252874,
+        "single_class_prediction": false,
+        "threshold": 0.4066666666666667,
+        "tn": 81,
+        "tp": 860,
+        "tpr": 0.9885057471264368
+      },
+      "classifier": "rf",
+      "epsilon_at_threshold_or_null": 1.1734935662936625,
+      "features": "semantic",
+      "flags": [],
+      "name": "semantic_only_rf",
+      "nearest_test_point_to_target_fpr": {
+        "epsilon": 0.9162788684019926,
+        "fn": 760,
+        "fp": 44,
+        "fpr": 0.05057471264367816,
+        "predicted_positive_rate": 0.08850574712643679,
+        "single_class_prediction": false,
+        "threshold": 0.5422777777777779,
+        "tn": 826,
+        "tp": 110,
+        "tpr": 0.12643678160919541
+      },
+      "num_non_degenerate_test_thresholds": 875,
+      "recomputed_test_auc": 0.5726364116792179,
+      "reported_auc": 0.5726364116792177,
+      "test_rates_at_threshold": {
+        "fn": 773,
+        "fp": 30,
+        "fpr": 0.034482758620689655,
+        "predicted_positive_rate": 0.07298850574712644,
+        "single_class_prediction": false,
+        "tn": 840,
+        "tp": 97,
+        "tpr": 0.11149425287356322
+      },
+      "validation_rates_at_threshold": {
+        "fn": 369,
+        "fp": 12,
+        "fpr": 0.029556650246305417,
+        "predicted_positive_rate": 0.0603448275862069,
+        "single_class_prediction": false,
+        "tn": 394,
+        "tp": 37,
+        "tpr": 0.09113300492610837
+      },
+      "validation_threshold": 0.5472063492063494
+    },
+    {
+      "best_youden_test_point": {
+        "epsilon": 0.6931434768768175,
+        "fn": 730,
+        "fp": 135,
+        "fpr": 0.135,
+        "predicted_positive_rate": 0.2025,
+        "single_class_prediction": false,
+        "threshold": 0.9997150301933289,
+        "tn": 865,
+        "tp": 270,
+        "tpr": 0.27
+      },
+      "classifier": "bert",
+      "epsilon_at_threshold_or_null": 0.559580075987987,
+      "features": "semantic",
+      "flags": [
+        "auc_below_random_check_score_orientation"
+      ],
+      "name": "semantic_bert",
+      "nearest_test_point_to_target_fpr": {
+        "epsilon": 1.004571150664236,
+        "fn": 858,
+        "fp": 52,
+        "fpr": 0.052,
+        "predicted_positive_rate": 0.097,
+        "single_class_prediction": false,
+        "threshold": 0.9997314810752869,
+        "tn": 948,
+        "tp": 142,
+        "tpr": 0.142
+      },
+      "num_non_degenerate_test_thresholds": 820,
+      "recomputed_test_auc": 0.4862575,
+      "reported_auc": 0.4862575,
+      "test_rates_at_threshold": {
+        "fn": 979,
+        "fp": 12,
+        "fpr": 0.012,
+        "predicted_positive_rate": 0.0165,
+        "single_class_prediction": false,
+        "tn": 988,
+        "tp": 21,
+        "tpr": 0.021
+      },
+      "validation_rates_at_threshold": {
+        "fn": 968,
+        "fp": 37,
+        "fpr": 0.037,
+        "predicted_positive_rate": 0.0345,
+        "single_class_prediction": false,
+        "tn": 963,
+        "tp": 32,
+        "tpr": 0.032
+      },
+      "validation_threshold": 0.9997541308403015
+    },
+    {
+      "best_youden_test_point": {
+        "epsilon": 0.0809182640926444,
+        "fn": 524,
+        "fp": 439,
+        "fpr": 0.439,
+        "predicted_positive_rate": 0.4575,
+        "single_class_prediction": false,
+        "threshold": 0.999911904335022,
+        "tn": 561,
+        "tp": 476,
+        "tpr": 0.476
+      },
+      "classifier": "ts_cnn",
+      "epsilon_at_threshold_or_null": -0.6443545031731391,
+      "features": "semantic",
+      "flags": [
+        "auc_below_random_check_score_orientation",
+        "test_fpr_far_from_target"
+      ],
+      "name": "ts_cnn_adversary",
+      "nearest_test_point_to_target_fpr": {
+        "epsilon": -1.6291601523808528,
+        "fn": 990,
+        "fp": 51,
+        "fpr": 0.051,
+        "predicted_positive_rate": 0.0305,
+        "single_class_prediction": false,
+        "threshold": 0.9999969005584717,
+        "tn": 949,
+        "tp": 10,
+        "tpr": 0.01
+      },
+      "num_non_degenerate_test_thresholds": 800,
+      "recomputed_test_auc": 0.401323,
+      "reported_auc": 0.401323,
+      "test_rates_at_threshold": {
+        "fn": 811,
+        "fp": 360,
+        "fpr": 0.36,
+        "predicted_positive_rate": 0.2745,
+        "single_class_prediction": false,
+        "tn": 640,
+        "tp": 189,
+        "tpr": 0.189
+      },
+      "validation_rates_at_threshold": {
+        "fn": 852,
+        "fp": 20,
+        "fpr": 0.02,
+        "predicted_positive_rate": 0.084,
+        "single_class_prediction": false,
+        "tn": 980,
+        "tp": 148,
+        "tpr": 0.148
+      },
+      "validation_threshold": 0.9999728202819824
+    }
+  ],
+  "status": "complete",
+  "target_fpr": 0.05
+}
