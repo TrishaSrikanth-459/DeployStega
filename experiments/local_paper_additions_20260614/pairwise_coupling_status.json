@@ -1,0 +1,5 @@
+{
+  "reason": "no receiver event traces found in datasets/deploystega_bench_public_20260606/receiver_traces; metadata-only receiver records are insufficient for pairwise co-access/timing detection",
+  "required_input": "receiver JSONL event logs with timestamps and artifact identifiers",
+  "status": "insufficient_data"
+}

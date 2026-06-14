@@ -1,0 +1,64 @@
+{
+  "capacity": {
+    "bits_per_payload_chunk": {
+      "max": 9.0,
+      "mean": 8.870734427975714,
+      "median": 8.88888888888889,
+      "min": 8.0,
+      "n": 500,
+      "p25": 8.827586206896552,
+      "p75": 8.941176470588236
+    },
+    "bits_per_sender_event": {
+      "max": 12.727272727272727,
+      "mean": 3.60696289517122,
+      "median": 3.36,
+      "min": 1.2,
+      "n": 500,
+      "p25": 2.64,
+      "p75": 4.64
+    },
+    "bits_per_trace": {
+      "max": 640.0,
+      "mean": 356.144,
+      "median": 336.0,
+      "min": 120.0,
+      "n": 500,
+      "p25": 264.0,
+      "p75": 458.0
+    },
+    "bytes_per_trace": {
+      "max": 80.0,
+      "mean": 44.518,
+      "median": 42.0,
+      "min": 15.0,
+      "n": 500,
+      "p25": 33.0,
+      "p75": 57.25
+    },
+    "payload_chunks_per_trace": {
+      "max": 72.0,
+      "mean": 40.08,
+      "median": 38.0,
+      "min": 14.0,
+      "n": 500,
+      "p25": 30.0,
+      "p75": 51.25
+    },
+    "sender_events_per_trace": {
+      "max": 100.0,
+      "mean": 99.364,
+      "median": 100.0,
+      "min": 22.0,
+      "n": 500,
+      "p25": 100.0,
+      "p75": 100.0
+    }
+  },
+  "dataset_dir": "datasets/deploystega_bench_public_20260606",
+  "num_records": 500,
+  "num_verified": 500,
+  "total_payload_bits": 178072,
+  "total_payload_bytes": 22259,
+  "verification_rate": 1.0
+}
