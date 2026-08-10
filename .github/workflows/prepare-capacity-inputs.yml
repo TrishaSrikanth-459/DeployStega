@@ -42,7 +42,7 @@ jobs:
             --output-root "$RUNNER_TEMP/corpus" \
             --minimum-events-per-trace 2 \
             --maximum-events-per-trace 300 \
-            --target-traces-per-window 600 \
+            --target-traces-per-window 400 \
             --minimum-content-slots codebook_train=1 \
             --minimum-content-slots development=57 \
             --minimum-content-slots evaluation=57 \
