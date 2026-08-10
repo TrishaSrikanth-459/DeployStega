@@ -110,6 +110,45 @@ def test_split_builder_rejects_an_empty_required_split(tmp_path):
         raise AssertionError("an empty development split must be rejected")
 
 
+def test_split_builder_rejects_near_duplicate_text_and_accepts_content_writes(tmp_path):
+    source = tmp_path / "source"
+    early = _trace(
+        100,
+        "early-user",
+        "early-owner",
+        "Completely separate codebook wording for early activity",
+    )
+    early[0]["action_type"] = "comment"
+    _write_jsonl(source / "early.jsonl", early)
+    _write_jsonl(
+        source / "development-near.jsonl",
+        _trace(200, "dev-near", "dev-near-owner", "alpha beta gamma delta epsilon zeta changed"),
+    )
+    _write_jsonl(
+        source / "development-clean.jsonl",
+        _trace(210, "dev-clean", "dev-clean-owner", "independent development wording"),
+    )
+    _write_jsonl(
+        source / "evaluation.jsonl",
+        _trace(300, "eval-user", "eval-owner", "alpha beta gamma delta epsilon zeta original"),
+    )
+
+    summary = build_research_splits(
+        input_dir=source,
+        output_root=tmp_path / "splits",
+        codebook_end=150,
+        development_end=250,
+        overwrite=False,
+        text_overlap_threshold=0.5,
+        text_shingle_size=3,
+        require_explicit_identity=True,
+    )
+
+    assert summary["counts"]["development_text_overlap_traces_excluded"] == 1
+    pool = _write_read(tmp_path / "splits/codebook_train/codebook_pool.jsonl")
+    assert pool[0]["source_action_type"] == "comment"
+
+
 def test_structural_parity_uses_exact_final_carrier_and_session_slots(tmp_path):
     carriers = tmp_path / "carriers"
     covert = tmp_path / "generated/sender"

@@ -30,6 +30,7 @@ from adversarial_evaluation import (  # noqa: E402
     require_immutable_model_revision,
     run_engineered_evaluation,
 )
+from equivalence import auc_equivalence_decision  # noqa: E402
 
 
 REQUIRED_PRIMARY_ARMS = {
@@ -285,6 +286,8 @@ def run_matrix(
     allow_incomplete: bool,
     semantic_lm_revision: str,
     semantic_embedding_revision: str,
+    equivalence_margin: float,
+    minimum_test_groups: int,
 ) -> Dict[str, Any]:
     if features in {"semantic", "cross"}:
         if "raw" in observer_views:
@@ -351,7 +354,9 @@ def run_matrix(
                     raise MatchedMatrixError(
                         f"feature schema differs for arm {arm_name!r}, view={view}, seed={seed}"
                     )
-                test_scores[(view, seed, arm_name)] = _score_map(output_dir / "test_scores.csv")
+                score_map = _score_map(output_dir / "test_scores.csv")
+                test_scores[(view, seed, arm_name)] = score_map
+                observed_groups = len({group for group, _label in score_map})
                 runs.append(
                     {
                         "observer_view": view,
@@ -366,6 +371,15 @@ def run_matrix(
                         "tpr": result["tpr"],
                         "actual_fpr": result["actual_fpr"],
                         "feature_dim": result["feature_dim"],
+                        "preregistered_equivalence": auc_equivalence_decision(
+                            estimate=float(result["roc_auc"]),
+                            ci_low=float(result["auc_ci_low"]),
+                            ci_high=float(result["auc_ci_high"]),
+                            margin=equivalence_margin,
+                            confidence=0.95,
+                            observed_groups=observed_groups,
+                            minimum_groups=minimum_test_groups,
+                        ),
                         "output_dir": str(output_dir),
                     }
                 )
@@ -401,6 +415,12 @@ def run_matrix(
         "seeds": list(seeds),
         "features": features,
         "classifier": classifier,
+        "equivalence_policy": {
+            "confidence": 0.95,
+            "auc_margin_around_chance": equivalence_margin,
+            "minimum_test_groups": minimum_test_groups,
+            "criterion": "95% group-bootstrap AUC CI wholly inside the closed equivalence region",
+        },
         "semantic_model_revisions": {
             "lm": semantic_lm_revision or None,
             "embedding": semantic_embedding_revision or None,
@@ -434,6 +454,8 @@ def main() -> None:
     parser.add_argument("--manifest-path", default="experiments/experiment_manifest.json")
     parser.add_argument("--semantic-lm-revision", default="")
     parser.add_argument("--semantic-embedding-revision", default="")
+    parser.add_argument("--equivalence-margin", type=float, default=0.05)
+    parser.add_argument("--minimum-test-groups", type=int, default=100)
     parser.add_argument("--allow-incomplete-matrix", action="store_true")
     args = parser.parse_args()
 
@@ -457,6 +479,8 @@ def main() -> None:
         allow_incomplete=args.allow_incomplete_matrix,
         semantic_lm_revision=args.semantic_lm_revision,
         semantic_embedding_revision=args.semantic_embedding_revision,
+        equivalence_margin=args.equivalence_margin,
+        minimum_test_groups=args.minimum_test_groups,
     )
     print(json.dumps(result, indent=2))
 

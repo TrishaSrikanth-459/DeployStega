@@ -36,6 +36,7 @@ from sklearn.metrics.pairwise import linear_kernel
 
 PROTOCOL_NAME = "deploystega-selection"
 PROTOCOL_VERSION = 2
+PAYLOAD_ACTION_TYPES = frozenset({"edit", "create", "comment", "review"})
 FRAME_MAGIC = b"DPS2"
 FRAME_HEADER_BYTES = len(FRAME_MAGIC) + 1 + 4
 FRAME_TAG_BYTES = 16
@@ -150,8 +151,10 @@ class PublicSlotContext:
             raise SelectionProtocolError("slot sequence must be non-negative")
         if not self.artifact_class:
             raise SelectionProtocolError("slot artifact_class is required")
-        if self.action_type.lower() != "edit":
-            raise SelectionProtocolError("payload slots must be receiver-visible edit events")
+        if self.action_type.lower() not in PAYLOAD_ACTION_TYPES:
+            raise SelectionProtocolError(
+                "payload slots must be receiver-visible content-bearing write events"
+            )
         if not self.artifact_id:
             raise SelectionProtocolError("slot artifact_id is required")
         if not self.public_anchor:

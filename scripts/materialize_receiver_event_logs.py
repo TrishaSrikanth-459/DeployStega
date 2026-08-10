@@ -68,8 +68,7 @@ def payload_events(
         match = None
         for index in range(search_start, len(events)):
             event = events[index]
-            action = str(event.get("action_type") or event.get("action") or "").lower()
-            if action == "edit" and observation_matches_context(event, context):
+            if observation_matches_context(event, context):
                 match = index
                 break
         if match is None:

@@ -132,8 +132,6 @@ def _scheduled_indices(
         matched: Optional[int] = None
         for index in range(search_start, len(rows)):
             row = rows[index]
-            if _action(row) != "edit":
-                continue
             if observation_matches_context(row, context):
                 matched = index
                 break

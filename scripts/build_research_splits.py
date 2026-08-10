@@ -29,6 +29,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Sequence, Set, Tuple
 
 TEXT_KEYS = ("semantic_text", "text", "body", "message", "content", "title")
 ACTOR_KEYS = ("user_key", "actor_id", "actor_login", "login", "user_id")
+CONTENT_WRITE_ACTIONS = frozenset({"edit", "create", "comment", "review"})
 
 
 class SplitBuildError(ValueError):
@@ -54,6 +55,55 @@ def _text(event: Mapping[str, Any]) -> str:
 def _text_hash(value: str) -> str:
     canonical = unicodedata.normalize("NFKC", _normalise_text(value)).casefold()
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _text_shingles(value: str, size: int) -> frozenset[str]:
+    """Return hashed token shingles for fail-closed near-duplicate checks."""
+
+    if size < 1:
+        raise SplitBuildError("text shingle size must be positive")
+    canonical = unicodedata.normalize("NFKC", _normalise_text(value)).casefold()
+    tokens = canonical.split()
+    if not tokens:
+        return frozenset()
+    width = min(size, len(tokens))
+    return frozenset(
+        hashlib.sha256("\x1f".join(tokens[index:index + width]).encode("utf-8")).hexdigest()
+        for index in range(len(tokens) - width + 1)
+    )
+
+
+class TextOverlapIndex:
+    """Inverted shingle index used to reject exact and near text reuse."""
+
+    def __init__(self, texts: Iterable[str], *, shingle_size: int = 5):
+        self.shingle_size = shingle_size
+        self._sets: List[frozenset[str]] = []
+        self._by_shingle: Dict[str, Set[int]] = defaultdict(set)
+        for text in texts:
+            shingles = _text_shingles(text, shingle_size)
+            if not shingles:
+                continue
+            index = len(self._sets)
+            self._sets.append(shingles)
+            for shingle in shingles:
+                self._by_shingle[shingle].add(index)
+
+    def overlaps(self, text: str, *, threshold: float) -> bool:
+        if not 0.0 < threshold <= 1.0:
+            raise SplitBuildError("text overlap threshold must be in (0, 1]")
+        query = _text_shingles(text, self.shingle_size)
+        if not query:
+            return False
+        candidates: Set[int] = set()
+        for shingle in query:
+            candidates.update(self._by_shingle.get(shingle, ()))
+        for index in candidates:
+            reference = self._sets[index]
+            union = len(query | reference)
+            if union and len(query & reference) / union >= threshold:
+                return True
+        return False
 
 
 def _file_hash(path: Path) -> str:
@@ -151,6 +201,8 @@ class TraceRecord:
     actor_ids: frozenset[str]
     repository_ids: frozenset[str]
     text_hashes: frozenset[str]
+    semantic_texts: Tuple[str, ...]
+    has_explicit_actor: bool
     sha256: str
 
     @classmethod
@@ -160,6 +212,7 @@ class TraceRecord:
         actors: Set[str] = set()
         repositories: Set[str] = set()
         texts: Set[str] = set()
+        semantic_texts: Set[str] = set()
         for row in rows:
             value = row.get("timestamp")
             if value is None:
@@ -172,6 +225,8 @@ class TraceRecord:
             value_text = _text(row)
             if value_text:
                 texts.add(_text_hash(value_text))
+                semantic_texts.add(value_text)
+        has_explicit_actor = bool(actors)
         if not actors:
             # File identity is a conservative fallback for anonymized corpora.
             actors.add(f"trace:{path.stem}")
@@ -183,6 +238,8 @@ class TraceRecord:
             actor_ids=frozenset(actors),
             repository_ids=frozenset(repositories),
             text_hashes=frozenset(texts),
+            semantic_texts=tuple(sorted(semantic_texts)),
+            has_explicit_actor=has_explicit_actor,
             sha256=_file_hash(path),
         )
 
@@ -279,6 +336,8 @@ def _build_codebook_pool(
     records: Sequence[TraceRecord],
     *,
     forbidden_text_hashes: Set[str],
+    forbidden_text_index: TextOverlapIndex,
+    text_overlap_threshold: float,
     output_path: Path,
 ) -> Tuple[List[Dict[str, Any]], Counter]:
     selected: Dict[Tuple[str, str], Dict[str, Any]] = {}
@@ -288,23 +347,27 @@ def _build_codebook_pool(
             artifact_class = str(row.get("artifact_class") or row.get("artifactClass") or "")
             action_type = str(row.get("action_type") or row.get("action") or "").lower()
             text = _text(row)
-            if not artifact_class or action_type != "edit" or not text:
+            if not artifact_class or action_type not in CONTENT_WRITE_ACTIONS or not text:
                 continue
             digest = _text_hash(text)
             if digest in forbidden_text_hashes:
                 removed["later_split_overlap"] += 1
                 continue
+            if forbidden_text_index.overlaps(text, threshold=text_overlap_threshold):
+                removed["later_split_near_overlap"] += 1
+                continue
             key = (artifact_class, digest)
-            selected.setdefault(
-                key,
-                {
+            if key not in selected:
+                selected[key] = {
                     "artifact_class": artifact_class,
-                    "action_type": "edit",
+                    "action_type": "write_candidate",
+                    "source_action_type": action_type,
                     "semantic_text": text,
-                    "semantic_content_type": f"{artifact_class}:edit",
+                    "semantic_content_type": f"{artifact_class}:{action_type}",
                     "text_sha256": digest,
-                },
-            )
+                    "fit_frequency": 0,
+                }
+            selected[key]["fit_frequency"] += 1
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as handle:
         for key in sorted(selected):
@@ -320,6 +383,12 @@ def build_research_splits(
     codebook_end: float,
     development_end: float,
     overwrite: bool,
+    text_overlap_threshold: float = 0.80,
+    text_shingle_size: int = 5,
+    minimum_traces_per_split: int = 1,
+    minimum_actors_per_split: int = 1,
+    minimum_repositories_per_split: int = 1,
+    require_explicit_identity: bool = False,
 ) -> Dict[str, Any]:
     if codebook_end >= development_end:
         raise SplitBuildError("codebook_end must be earlier than development_end")
@@ -329,6 +398,14 @@ def build_research_splits(
     if not paths:
         raise SplitBuildError(f"no JSONL traces found under {input_dir}")
     records = [TraceRecord.load(path) for path in paths]
+    if require_explicit_identity:
+        missing_actor = [record.path.name for record in records if not record.has_explicit_actor]
+        missing_repository = [record.path.name for record in records if not record.repository_ids]
+        if missing_actor or missing_repository:
+            raise SplitBuildError(
+                "primary corpus records require explicit actor and repository identities; "
+                f"missing_actor={len(missing_actor)}, missing_repository={len(missing_repository)}"
+            )
     initial: Dict[str, List[TraceRecord]] = defaultdict(list)
     for record in records:
         initial[_initial_window(record, codebook_end, development_end)].append(record)
@@ -353,8 +430,15 @@ def build_research_splits(
     evaluation_texts = set().union(*(record.text_hashes for record in evaluation_records)) if evaluation_records else set()
     development_records: List[TraceRecord] = []
     excluded_text_overlap: List[TraceRecord] = []
+    evaluation_text_index = TextOverlapIndex(
+        (text for record in evaluation_records for text in record.semantic_texts),
+        shingle_size=text_shingle_size,
+    )
     for record in identity_clean["development"]:
-        if record.text_hashes & evaluation_texts:
+        if record.text_hashes & evaluation_texts or any(
+            evaluation_text_index.overlaps(text, threshold=text_overlap_threshold)
+            for text in record.semantic_texts
+        ):
             excluded_text_overlap.append(record)
         else:
             development_records.append(record)
@@ -364,7 +448,24 @@ def build_research_splits(
         else set()
     )
 
-    codebook_records = identity_clean["codebook_train"]
+    later_text_index = TextOverlapIndex(
+        (
+            text
+            for record in development_records + evaluation_records
+            for text in record.semantic_texts
+        ),
+        shingle_size=text_shingle_size,
+    )
+    codebook_records: List[TraceRecord] = []
+    excluded_codebook_text_overlap: List[TraceRecord] = []
+    for record in identity_clean["codebook_train"]:
+        if any(
+            later_text_index.overlaps(text, threshold=text_overlap_threshold)
+            for text in record.semantic_texts
+        ):
+            excluded_codebook_text_overlap.append(record)
+        else:
+            codebook_records.append(record)
     if not codebook_records:
         raise SplitBuildError(
             "no codebook source traces remain after time and identity exclusions"
@@ -377,18 +478,43 @@ def build_research_splits(
         raise SplitBuildError(
             "no evaluation traces remain after time and identity exclusions"
         )
+    clean_windows = {
+        "codebook_train": codebook_records,
+        "development": development_records,
+        "evaluation": evaluation_records,
+    }
+    for name, window_records in clean_windows.items():
+        actors = set().union(*(record.actor_ids for record in window_records))
+        repositories = set().union(*(record.repository_ids for record in window_records))
+        if len(window_records) < minimum_traces_per_split:
+            raise SplitBuildError(
+                f"{name} has {len(window_records)} traces; requires at least {minimum_traces_per_split}"
+            )
+        if len(actors) < minimum_actors_per_split:
+            raise SplitBuildError(
+                f"{name} has {len(actors)} actors; requires at least {minimum_actors_per_split}"
+            )
+        if len(repositories) < minimum_repositories_per_split:
+            raise SplitBuildError(
+                f"{name} has {len(repositories)} repositories; requires at least {minimum_repositories_per_split}"
+            )
     usable_codebook_texts = {
         (str(row.get("artifact_class") or row.get("artifactClass") or ""), _text_hash(text))
         for record in codebook_records
         for row in record.rows
-        if str(row.get("action_type") or row.get("action") or "").lower() == "edit"
+        if str(row.get("action_type") or row.get("action") or "").lower() in CONTENT_WRITE_ACTIONS
         and (text := _text(row))
         and _text_hash(text) not in development_texts | evaluation_texts
+        and not later_text_index.overlaps(text, threshold=text_overlap_threshold)
     }
     if not usable_codebook_texts:
         raise SplitBuildError(
-            "no unique edit texts remain for the codebook after later-split overlap removal"
+            "no unique content-bearing write texts remain for the codebook after later-split overlap removal"
         )
+    codebook_carrier_manifest = _copy_records(
+        codebook_records,
+        output_root / "codebook_train" / "carriers",
+    )
     development_manifest = _copy_records(
         development_records,
         output_root / "development" / "carriers",
@@ -400,12 +526,14 @@ def build_research_splits(
     pool_rows, pool_counts = _build_codebook_pool(
         codebook_records,
         forbidden_text_hashes=development_texts | evaluation_texts,
+        forbidden_text_index=later_text_index,
+        text_overlap_threshold=text_overlap_threshold,
         output_path=output_root / "codebook_train" / "codebook_pool.jsonl",
     )
     codebook_pool_path = output_root / "codebook_train" / "codebook_pool.jsonl"
 
     summary = {
-        "schema_version": 1,
+        "schema_version": 2,
         "input_dir": str(input_dir.resolve()),
         "boundaries": {
             "codebook_end": codebook_end,
@@ -418,19 +546,34 @@ def build_research_splits(
             "cross_window_repositories_excluded": True,
             "development_evaluation_text_overlap_excluded": True,
             "codebook_later_text_overlap_removed": True,
+            "near_duplicate_text_overlap_removed": True,
+            "text_overlap_jaccard_threshold": text_overlap_threshold,
+            "text_shingle_size": text_shingle_size,
+            "minimum_traces_per_split": minimum_traces_per_split,
+            "minimum_actors_per_split": minimum_actors_per_split,
+            "minimum_repositories_per_split": minimum_repositories_per_split,
+            "explicit_identity_required": require_explicit_identity,
         },
         "counts": {
             "input_traces": len(records),
             "boundary_crossing_traces": len(initial.get("boundary_crossing", [])),
             "identity_overlap_traces_excluded": len(excluded_identity),
             "development_text_overlap_traces_excluded": len(excluded_text_overlap),
+            "codebook_text_overlap_traces_excluded": len(excluded_codebook_text_overlap),
             "codebook_source_traces": len(codebook_records),
             "codebook_unique_texts": len(pool_rows),
             "development_traces": len(development_records),
             "evaluation_traces": len(evaluation_records),
+            "codebook_actors": len(set().union(*(record.actor_ids for record in codebook_records))),
+            "development_actors": len(set().union(*(record.actor_ids for record in development_records))),
+            "evaluation_actors": len(set().union(*(record.actor_ids for record in evaluation_records))),
+            "codebook_repositories": len(set().union(*(record.repository_ids for record in codebook_records))),
+            "development_repositories": len(set().union(*(record.repository_ids for record in development_records))),
+            "evaluation_repositories": len(set().union(*(record.repository_ids for record in evaluation_records))),
         },
         "codebook_counts_by_artifact_class": dict(sorted(pool_counts.items())),
         "codebook_sources": _source_records_manifest(codebook_records),
+        "codebook_carriers": codebook_carrier_manifest,
         "codebook_pool": {
             "path": "codebook_train/codebook_pool.jsonl",
             "sha256": _file_hash(codebook_pool_path),
@@ -442,6 +585,7 @@ def build_research_splits(
             "boundary_crossing": sorted(record.path.name for record in initial.get("boundary_crossing", [])),
             "identity_overlap": sorted(record.path.name for record in excluded_identity),
             "development_text_overlap": sorted(record.path.name for record in excluded_text_overlap),
+            "codebook_text_overlap": sorted(record.path.name for record in excluded_codebook_text_overlap),
         },
     }
     (output_root / "split_manifest.json").write_text(
@@ -466,6 +610,16 @@ def main() -> None:
         help="exclusive development-window end as epoch seconds or timezone-aware ISO-8601",
     )
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--text-overlap-threshold", type=float, default=0.80)
+    parser.add_argument("--text-shingle-size", type=int, default=5)
+    parser.add_argument("--minimum-traces-per-split", type=int, default=100)
+    parser.add_argument("--minimum-actors-per-split", type=int, default=50)
+    parser.add_argument("--minimum-repositories-per-split", type=int, default=50)
+    parser.add_argument(
+        "--allow-missing-explicit-identity",
+        action="store_true",
+        help="Diagnostic only; primary runs require explicit actor and repository IDs.",
+    )
     args = parser.parse_args()
 
     summary = build_research_splits(
@@ -474,6 +628,12 @@ def main() -> None:
         codebook_end=_parse_boundary(args.codebook_end),
         development_end=_parse_boundary(args.development_end),
         overwrite=args.overwrite,
+        text_overlap_threshold=args.text_overlap_threshold,
+        text_shingle_size=args.text_shingle_size,
+        minimum_traces_per_split=args.minimum_traces_per_split,
+        minimum_actors_per_split=args.minimum_actors_per_split,
+        minimum_repositories_per_split=args.minimum_repositories_per_split,
+        require_explicit_identity=not args.allow_missing_explicit_identity,
     )
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 

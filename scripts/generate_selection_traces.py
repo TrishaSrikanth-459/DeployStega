@@ -33,6 +33,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
 
 from routing.semantic.selection_encoder import (  # noqa: E402
     PROTOCOL_VERSION,
+    PAYLOAD_ACTION_TYPES,
     PublicSlotContext,
     SelectionCapacityError,
     SelectionEncoder,
@@ -78,13 +79,14 @@ def _payload_slots(
     rows: Sequence[Mapping[str, Any]],
     *,
     artifact_class: str,
+    payload_actions: frozenset[str],
 ) -> Tuple[List[int], List[PublicSlotContext]]:
     indices: List[int] = []
     contexts: List[PublicSlotContext] = []
     for row_index, row in enumerate(rows):
         event_class = str(row.get("artifact_class") or row.get("artifactClass") or "")
         action = str(row.get("action_type") or row.get("action") or "").lower()
-        if event_class != artifact_class or action != "edit" or not event_text(row):
+        if event_class != artifact_class or action not in payload_actions or not event_text(row):
             continue
         context = PublicSlotContext.from_event(row, sequence=len(contexts))
         if context.artifact_class != artifact_class:
@@ -98,11 +100,16 @@ def _load_templates(
     carrier_dir: Path,
     *,
     artifact_class: str,
+    payload_actions: frozenset[str],
 ) -> List[Tuple[Path, List[Dict[str, Any]], List[int], List[PublicSlotContext]]]:
     templates: List[Tuple[Path, List[Dict[str, Any]], List[int], List[PublicSlotContext]]] = []
     for path in sorted(carrier_dir.glob("*.jsonl")):
         rows = _load_jsonl(path)
-        indices, contexts = _payload_slots(rows, artifact_class=artifact_class)
+        indices, contexts = _payload_slots(
+            rows,
+            artifact_class=artifact_class,
+            payload_actions=payload_actions,
+        )
         if contexts:
             templates.append((path, rows, indices, contexts))
     return templates
@@ -203,6 +210,7 @@ def generate_selection_traces(
     overwrite: bool,
     split_validation_report: Path | None,
     allow_unvalidated_splits: bool,
+    payload_actions: Sequence[str] = tuple(sorted(PAYLOAD_ACTION_TYPES)),
 ) -> Dict[str, Any]:
     if codebook_dir.resolve() == carrier_dir.resolve():
         raise SelectionProtocolError("codebook and carrier directories must be different splits")
@@ -218,6 +226,11 @@ def generate_selection_traces(
     ):
         raise SelectionProtocolError(
             "hard_negative_candidates must be a power of two greater than or equal to two"
+        )
+    allowed_payload_actions = frozenset(str(value).strip().lower() for value in payload_actions)
+    if not allowed_payload_actions or not allowed_payload_actions <= PAYLOAD_ACTION_TYPES:
+        raise SelectionProtocolError(
+            f"payload_actions must be a non-empty subset of {sorted(PAYLOAD_ACTION_TYPES)}"
         )
 
     split_validation = _validate_split_report(
@@ -253,10 +266,15 @@ def generate_selection_traces(
     encoder = SelectionEncoder(codebooks, channel_key=channel_key)
     manifest_id = codebook_manifest_id(codebooks)
 
-    templates = _load_templates(carrier_dir, artifact_class=artifact_class)
+    templates = _load_templates(
+        carrier_dir,
+        artifact_class=artifact_class,
+        payload_actions=allowed_payload_actions,
+    )
     if not templates:
         raise SelectionProtocolError(
-            f"no carrier traces contain {artifact_class}:edit slots under {carrier_dir}"
+            f"no carrier traces contain {artifact_class} payload slots with actions "
+            f"{sorted(allowed_payload_actions)} under {carrier_dir}"
         )
     secrets = _load_secrets(secrets_dir, max_secret_bytes=max_secret_bytes)
     if not secrets:
@@ -326,7 +344,7 @@ def generate_selection_traces(
                 raise SelectionProtocolError("encoder emitted a body for the wrong artifact class")
             row = rows[row_index]
             set_event_text(row, chunk.body)
-            row["semantic_content_type"] = f"{context.artifact_class}:edit"
+            row["semantic_content_type"] = f"{context.artifact_class}:{context.action_type}"
             # No payload marker, encoder label, chunk number, or bit count is
             # written to an observer-visible trace.
             row.pop("semantic_label", None)
@@ -376,6 +394,7 @@ def generate_selection_traces(
             hard_negative_candidates if retrieval_mode == "hard-negative" else None
         ),
         "artifact_class": artifact_class,
+        "payload_actions": sorted(allowed_payload_actions),
         "seed": seed,
         "requested_traces": num_traces,
         "generated_traces": generated,
@@ -423,6 +442,11 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-secret-bytes", type=int, default=64)
     parser.add_argument("--artifact-class", default="PullRequest")
+    parser.add_argument(
+        "--payload-actions",
+        default=",".join(sorted(PAYLOAD_ACTION_TYPES)),
+        help="comma-separated content-bearing actions eligible for protocol slots",
+    )
     parser.add_argument("--min-body-chars", type=int, default=80)
     parser.add_argument("--max-body-chars", type=int, default=4000)
     parser.add_argument("--retrieval-mode", choices=("hard-negative", "global"), default="hard-negative")
@@ -452,6 +476,7 @@ def main() -> None:
         overwrite=args.overwrite,
         split_validation_report=args.split_validation_report,
         allow_unvalidated_splits=args.allow_unvalidated_splits,
+        payload_actions=[value for value in args.payload_actions.split(",") if value.strip()],
     )
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 

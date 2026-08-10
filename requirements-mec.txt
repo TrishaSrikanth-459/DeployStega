@@ -1,0 +1,3 @@
+# Reference MEC implementation pinned to an immutable upstream revision.
+-r requirements.txt
+mec @ git+https://github.com/ssokota/mec.git@e56ad6619498914fe289d91516febb1fa3be050f

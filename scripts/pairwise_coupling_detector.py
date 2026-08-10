@@ -119,6 +119,26 @@ def _directory_digest(trace_dir: Path) -> str:
     return digest.hexdigest()
 
 
+def _directory_file_manifest(trace_dir: Path) -> list[Dict[str, Any]]:
+    records: list[Dict[str, Any]] = []
+    for path in sorted(trace_dir.glob("*.jsonl")):
+        events = load_event_trace(path)
+        if not events:
+            raise PairwiseEvaluationError(f"observed trace is empty: {path}")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        timestamps = [event_time(event) for event in events]
+        records.append({
+            "name": path.name,
+            "sha256": digest,
+            "events": len(events),
+            "minimum_timestamp": min(value for value in timestamps if value is not None),
+            "maximum_timestamp": max(value for value in timestamps if value is not None),
+        })
+    if not records:
+        raise PairwiseEvaluationError(f"no JSONL traces found in {trace_dir}")
+    return records
+
+
 def _median(values: Iterable[float], default: float) -> float:
     values = list(values)
     return float(statistics.median(values)) if values else default
@@ -342,6 +362,69 @@ def _validate_observation_manifest(
         raise PairwiseEvaluationError("observed sender directory hash does not match manifest")
     if value.get("receiver_dir_sha256") != expected_receiver:
         raise PairwiseEvaluationError("observed receiver directory hash does not match manifest")
+    return value
+
+
+def validate_observation_manifest_v2(
+    path: Path,
+    *,
+    sender_dir: Path,
+    receiver_dir: Path,
+) -> Dict[str, Any]:
+    """Validate the stronger primary-evidence telemetry contract.
+
+    This verifies provenance completeness and byte binding. It cannot prove the
+    truth of an authorization attestation; that remains a human audit item.
+    """
+
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if int(value.get("schema_version") or 0) != 2:
+        raise PairwiseEvaluationError("primary observed evidence requires manifest schema_version 2")
+    if value.get("evidence_type") != "observed_test_owned":
+        raise PairwiseEvaluationError("observed manifest evidence_type must be 'observed_test_owned'")
+    authorization = value.get("authorization")
+    if not isinstance(authorization, dict):
+        raise PairwiseEvaluationError("authorization must be a structured object")
+    for key in ("owner", "basis", "scope", "approval_reference"):
+        if not str(authorization.get(key) or "").strip():
+            raise PairwiseEvaluationError(f"authorization is missing {key}")
+    if authorization.get("review_status") != "approved":
+        raise PairwiseEvaluationError("authorization review_status must be 'approved'")
+    collection = value.get("collection_protocol")
+    if not isinstance(collection, dict):
+        raise PairwiseEvaluationError("collection_protocol must be a structured object")
+    for key in (
+        "collector",
+        "version",
+        "collector_sha256",
+        "collection_window",
+        "clock_source",
+        "export_method",
+    ):
+        if not str(collection.get(key) or "").strip():
+            raise PairwiseEvaluationError(f"collection_protocol is missing {key}")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(collection["collector_sha256"])):
+        raise PairwiseEvaluationError("collector_sha256 must be a lowercase SHA-256 digest")
+    attestation = value.get("attestation")
+    required_attestations = (
+        "test_owned_accounts_and_repositories",
+        "no_copied_sender_events",
+        "no_simulator_outputs",
+    )
+    if not isinstance(attestation, dict) or any(attestation.get(key) is not True for key in required_attestations):
+        raise PairwiseEvaluationError(
+            "observed manifest must attest test ownership, no copied sender events, and no simulator outputs"
+        )
+    expected_sender = _directory_digest(sender_dir)
+    expected_receiver = _directory_digest(receiver_dir)
+    if value.get("sender_dir_sha256") != expected_sender:
+        raise PairwiseEvaluationError("observed sender directory hash does not match manifest")
+    if value.get("receiver_dir_sha256") != expected_receiver:
+        raise PairwiseEvaluationError("observed receiver directory hash does not match manifest")
+    if value.get("sender_files") != _directory_file_manifest(sender_dir):
+        raise PairwiseEvaluationError("observed sender file manifest does not match bytes on disk")
+    if value.get("receiver_files") != _directory_file_manifest(receiver_dir):
+        raise PairwiseEvaluationError("observed receiver file manifest does not match bytes on disk")
     return value
 
 

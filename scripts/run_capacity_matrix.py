@@ -36,6 +36,8 @@ def main() -> None:
     parser.add_argument("--experiment-manifest", default="experiments/experiment_manifest.json")
     parser.add_argument("--semantic-lm-revision", default="")
     parser.add_argument("--semantic-embedding-revision", default="")
+    parser.add_argument("--equivalence-margin", type=float, default=0.05)
+    parser.add_argument("--minimum-test-groups", type=int, default=100)
     args = parser.parse_args()
 
     manifest = json.loads(args.capacity_manifest.read_text(encoding="utf-8"))
@@ -69,6 +71,8 @@ def main() -> None:
             allow_incomplete=False,
             semantic_lm_revision=args.semantic_lm_revision,
             semantic_embedding_revision=args.semantic_embedding_revision,
+            equivalence_margin=args.equivalence_margin,
+            minimum_test_groups=args.minimum_test_groups,
         )
         observed_bits = result["validation"]["useful_payload_bit_values"]
         if observed_bits != [useful_bits]:
