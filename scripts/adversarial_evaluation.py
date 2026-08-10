@@ -71,15 +71,15 @@ except Exception:
 try:
     import torch
     from torch.utils.data import Dataset, DataLoader
-    from transformers import BertTokenizer, BertForSequenceClassification
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
     HAS_BERT = True
 except Exception:
     torch = None
     Dataset = object
     DataLoader = None
-    BertTokenizer = None
-    BertForSequenceClassification = None
+    AutoTokenizer = None
+    AutoModelForSequenceClassification = None
     HAS_BERT = False
 
 from dataset.routing_trace_record import RoutingTraceRecord
@@ -1552,7 +1552,7 @@ class StegoBERTDataset(Dataset):
         model_name: str,
         model_revision: str,
     ):
-        self.tokenizer = BertTokenizer.from_pretrained(
+        self.tokenizer = AutoTokenizer.from_pretrained(
             model_name,
             revision=model_revision,
         )
@@ -1600,8 +1600,14 @@ class BERTSemanticClassifier:
         self.max_length = max_length
         self.model_name = model_name
         self.model_revision = model_revision
-        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.model = BertForSequenceClassification.from_pretrained(
+        self.device = device or (
+            "cuda"
+            if torch.cuda.is_available()
+            else "mps"
+            if torch.backends.mps.is_available()
+            else "cpu"
+        )
+        self.model = AutoModelForSequenceClassification.from_pretrained(
             model_name,
             revision=model_revision,
             num_labels=2,
@@ -1715,7 +1721,7 @@ class BERTSemanticClassifier:
     def save(self, path: Path) -> None:
         path.mkdir(parents=True, exist_ok=True)
         self.model.save_pretrained(path)
-        tokenizer = BertTokenizer.from_pretrained(
+        tokenizer = AutoTokenizer.from_pretrained(
             self.model_name,
             revision=self.model_revision,
         )
