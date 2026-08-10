@@ -10,7 +10,19 @@ on:
         default: audit
         options: [audit, historical_smoke, historical_full, matched, capacity]
       manifest:
-        description: Tracked matrix/capacity manifest (matched/capacity only)
+        description: Manifest path relative to the verified input bundle
+        type: string
+        required: false
+      bundle_release_tag:
+        description: Private GitHub release tag containing the immutable input bundle
+        type: string
+        required: false
+      bundle_asset:
+        description: Exact release-asset filename
+        type: string
+        required: false
+      bundle_sha256:
+        description: Expected SHA-256 of the release asset
         type: string
         required: false
       seeds:
@@ -41,13 +53,29 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.11"
+      - name: Restore hash-verified corrected inputs
+        if: inputs.mode == 'matched' || inputs.mode == 'capacity'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.bundle_release_tag }}
+          BUNDLE_ASSET: ${{ inputs.bundle_asset }}
+          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+          MANIFEST_RELATIVE: ${{ inputs.manifest }}
+        run: |
+          scripts/restore_release_capacity_bundle.sh \
+            "$RELEASE_TAG" "$BUNDLE_ASSET" "$BUNDLE_SHA256" "$MANIFEST_RELATIVE" \
+            "$RUNNER_TEMP/input-download" "$RUNNER_TEMP/input-bundle"
       - name: Audit immutable inputs and claim gates
         env:
           MODE: ${{ inputs.mode }}
           MANIFEST: ${{ inputs.manifest }}
         run: |
+          MANIFEST="${DEPLOYSTEGA_MANIFEST:-$MANIFEST}"
           args=(--mode "$MODE" --output "$RUNNER_TEMP/input-audit.json")
           if [[ -n "$MANIFEST" ]]; then args+=(--manifest "$MANIFEST"); fi
+          if [[ -n "${DEPLOYSTEGA_BUNDLE_REPORT:-}" ]]; then
+            args+=(--bundle-report "$DEPLOYSTEGA_BUNDLE_REPORT")
+          fi
           python scripts/audit_remote_research_inputs.py "${args[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -128,6 +156,18 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.11"
+      - name: Restore hash-verified corrected inputs
+        if: inputs.mode == 'matched' || inputs.mode == 'capacity'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.bundle_release_tag }}
+          BUNDLE_ASSET: ${{ inputs.bundle_asset }}
+          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+          MANIFEST_RELATIVE: ${{ inputs.manifest }}
+        run: |
+          scripts/restore_release_capacity_bundle.sh \
+            "$RELEASE_TAG" "$BUNDLE_ASSET" "$BUNDLE_SHA256" "$MANIFEST_RELATIVE" \
+            "$RUNNER_TEMP/input-download" "$RUNNER_TEMP/input-bundle"
       - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
         with:
           version: "0.8.10"
@@ -139,6 +179,7 @@ jobs:
           MANIFEST: ${{ inputs.manifest }}
           SHARD: ${{ matrix.shard }}
         run: |
+          MANIFEST="${DEPLOYSTEGA_MANIFEST:-$MANIFEST}"
           mkdir -p "$RUNNER_TEMP/cache"
           source_args=(--input-dir datasets/deploystega_bench_public_20260606/benign_traces --input-dir datasets/deploystega_bench_public_20260606/covert_traces)
           if [[ "$MODE" == matched ]]; then source_args=(--matrix "$MANIFEST"); fi
@@ -166,6 +207,18 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.11"
+      - name: Restore hash-verified corrected inputs
+        if: inputs.mode == 'matched' || inputs.mode == 'capacity'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.bundle_release_tag }}
+          BUNDLE_ASSET: ${{ inputs.bundle_asset }}
+          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+          MANIFEST_RELATIVE: ${{ inputs.manifest }}
+        run: |
+          scripts/restore_release_capacity_bundle.sh \
+            "$RELEASE_TAG" "$BUNDLE_ASSET" "$BUNDLE_SHA256" "$MANIFEST_RELATIVE" \
+            "$RUNNER_TEMP/input-download" "$RUNNER_TEMP/input-bundle"
       - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
         with:
           version: "0.8.10"
@@ -187,6 +240,7 @@ jobs:
           MANIFEST: ${{ inputs.manifest }}
           SEEDS: ${{ inputs.seeds }}
         run: |
+          MANIFEST="${DEPLOYSTEGA_MANIFEST:-$MANIFEST}"
           mkdir -p "$RUNNER_TEMP/results"
           common=(--semantic-lm-revision "$LM_REVISION" --semantic-embedding-revision "$EMBEDDING_REVISION" --semantic-cache-path "$RUNNER_TEMP/semantic.sqlite3" --seeds "$SEEDS")
           if [[ "$MODE" == historical_full ]]; then
@@ -201,8 +255,12 @@ jobs:
           MODE: ${{ inputs.mode }}
           MANIFEST: ${{ inputs.manifest }}
         run: |
+          MANIFEST="${DEPLOYSTEGA_MANIFEST:-$MANIFEST}"
           audit_args=(--mode "$MODE" --output "$RUNNER_TEMP/results/input-audit.json")
           if [[ -n "$MANIFEST" ]]; then audit_args+=(--manifest "$MANIFEST"); fi
+          if [[ -n "${DEPLOYSTEGA_BUNDLE_REPORT:-}" ]]; then
+            audit_args+=(--bundle-report "$DEPLOYSTEGA_BUNDLE_REPORT")
+          fi
           python scripts/audit_remote_research_inputs.py "${audit_args[@]}"
           python scripts/write_remote_run_provenance.py --mode "$MODE" --result-root "$RUNNER_TEMP/results" --audit-report "$RUNNER_TEMP/results/input-audit.json" --output "$RUNNER_TEMP/results/provenance.json" --semantic-lm-revision "$LM_REVISION" --semantic-embedding-revision "$EMBEDDING_REVISION"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
