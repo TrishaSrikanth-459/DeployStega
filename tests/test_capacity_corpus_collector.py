@@ -82,3 +82,70 @@ def test_disk_bounded_capacity_collector_removes_staging_database(
         len(list((output / name).glob("*.jsonl"))) == 1
         for name in ("codebook_train", "development", "evaluation")
     )
+
+
+def test_outcome_blind_selection_enforces_cross_partition_text_separation() -> None:
+    candidates = {
+        "codebook_train": ["c1", "c2", "c3", "c4"],
+        "development": ["d1", "d2", "d3"],
+        "evaluation": ["e1", "e2", "e3"],
+    }
+    texts = {
+        "codebook_train": {
+            "c1": ["shared repeated phrase alpha beta"],
+            "c2": ["codebook unique phrase two delta"],
+            "c3": ["codebook unique phrase three epsilon"],
+            "c4": ["codebook unique phrase four zeta"],
+        },
+        "development": {
+            "d1": ["shared repeated phrase alpha beta"],
+            "d2": ["development unique phrase two gamma"],
+            "d3": ["development unique phrase three theta"],
+        },
+        "evaluation": {
+            "e1": ["shared repeated phrase alpha beta"],
+            "e2": ["evaluation unique phrase two lambda"],
+            "e3": ["evaluation unique phrase three omega"],
+        },
+    }
+    repositories = {
+        window: {actor: {f"repo-{actor}"} for actor in actors}
+        for window, actors in candidates.items()
+    }
+    selected, report = capacity_collector._select_text_disjoint_actors(
+        candidate_actors=candidates,
+        texts=texts,
+        repositories=repositories,
+        target=2,
+        seed=42,
+    )
+    selected_again, report_again = capacity_collector._select_text_disjoint_actors(
+        candidate_actors=candidates,
+        texts=texts,
+        repositories=repositories,
+        target=2,
+        seed=42,
+    )
+    assert selected_again == selected
+    assert report_again == report
+    assert all(len(values) == 2 for values in selected.values())
+    assert all(value >= 2 for value in report["selected_repositories"].values())
+
+    evaluation_index = capacity_collector._OwnedTextOverlapIndex()
+    for actor in selected["evaluation"]:
+        evaluation_index.add(actor, texts["evaluation"][actor])
+    assert not any(
+        evaluation_index.overlaps(text)
+        for actor in selected["development"]
+        for text in texts["development"][actor]
+    )
+
+    later_index = capacity_collector._OwnedTextOverlapIndex()
+    for window in ("development", "evaluation"):
+        for actor in selected[window]:
+            later_index.add(actor, texts[window][actor])
+    assert not any(
+        later_index.overlaps(text)
+        for actor in selected["codebook_train"]
+        for text in texts["codebook_train"][actor]
+    )

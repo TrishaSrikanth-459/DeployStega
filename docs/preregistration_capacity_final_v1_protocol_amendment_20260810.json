@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "amendment_type": "outcome_blind_protocol_implementation_correction",
+  "parent_preregistration": "docs/preregistration_capacity_final_v1.json",
+  "date_utc": "2026-08-10",
+  "capacity_detector_outcomes_available_before_amendment": false,
+  "capacity_arm_outcomes_available_before_amendment": false,
+  "source_dates_changed": false,
+  "locked_scientific_requirements_changed": false,
+  "observed_pre_outcome_failures": [
+    {
+      "run_id": 31427632873,
+      "stage": "corpus acquisition",
+      "cause": "temporary runner disk filled while indexing cached normalized row bodies",
+      "detector_or_arm_outcome_produced": false
+    },
+    {
+      "run_id": 31430631069,
+      "stage": "leakage-resistant split validation",
+      "cause": "randomly materializing exactly 400 eligible actors before applying the locked near-text exclusion left too few earlier-window traces",
+      "detector_or_arm_outcome_produced": false,
+      "eligible_identity_clean_actors": {
+        "codebook_train": 271083,
+        "development": 678,
+        "evaluation": 803
+      },
+      "traces_after_locked_near_text_exclusions": {
+        "codebook_train": 262,
+        "development": 221,
+        "evaluation": 400
+      }
+    }
+  ],
+  "correction": {
+    "selection_label": "seeded_outcome_blind_cross_partition_text_conflict_greedy_v1",
+    "candidate_pool_rule": {
+      "codebook_train": "up to 5 times the locked target after identity and slot eligibility",
+      "development": "up to 3 times the locked target after identity and slot eligibility",
+      "evaluation": "up to 3 times the locked target after identity and slot eligibility"
+    },
+    "selection_order": [
+      "choose evaluation actors while minimizing the union of conflicts with development candidates",
+      "choose development actors from the remaining conflict-free candidates",
+      "choose codebook actors that do not conflict with either later partition",
+      "favor repository coverage while retaining the locked seed"
+    ],
+    "unchanged_text_rule": {
+      "token_shingle_size": 5,
+      "maximum_jaccard_overlap": 0.8
+    },
+    "unchanged_target_traces_per_partition": 400,
+    "unchanged_selection_seed": 20260810,
+    "unchanged_maximum_events_per_trace": 300,
+    "final_partition_use": "metadata and leakage validation only; no detector, arm, threshold, or equivalence outcome was computed"
+  },
+  "one_shot_final_status": "unspent_for_capacity_outcomes",
+  "interpretation": "This amendment fixes the implementation of a locked leakage constraint. It does not tune the generator, detector, classifier, capacity, threshold, or equivalence criterion."
+}

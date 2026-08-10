@@ -16,10 +16,12 @@ import json
 import random
 import sqlite3
 import zlib
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
 try:
+    from scripts.build_research_splits import _text_shingles
     from scripts.collect_gharchive_corpus import (
         _iter_hour,
         _parse_window,
@@ -28,6 +30,7 @@ try:
         normalize_event,
     )
 except ImportError:  # pragma: no cover - direct script execution
+    from build_research_splits import _text_shingles
     from collect_gharchive_corpus import (
         _iter_hour,
         _parse_window,
@@ -330,29 +333,266 @@ def _flush_selected_rows(connection: sqlite3.Connection, rows: list[tuple[Any, .
     rows.clear()
 
 
+class _OwnedTextOverlapIndex:
+    def __init__(self, *, shingle_size: int = 5, threshold: float = 0.8):
+        self.shingle_size = shingle_size
+        self.threshold = threshold
+        self._sets: list[frozenset[str]] = []
+        self._owners: list[str] = []
+        self._by_shingle: dict[str, set[int]] = defaultdict(set)
+
+    def add(self, owner: str, texts: list[str]) -> None:
+        for text in sorted(set(texts)):
+            shingles = _text_shingles(text, self.shingle_size)
+            if not shingles:
+                continue
+            index = len(self._sets)
+            self._sets.append(shingles)
+            self._owners.append(owner)
+            for shingle in shingles:
+                self._by_shingle[shingle].add(index)
+
+    def overlapping_owners(self, text: str) -> set[str]:
+        query = _text_shingles(text, self.shingle_size)
+        if not query:
+            return set()
+        candidates: set[int] = set()
+        for shingle in query:
+            candidates.update(self._by_shingle.get(shingle, ()))
+        owners: set[str] = set()
+        for index in candidates:
+            reference = self._sets[index]
+            union = len(query | reference)
+            if union and len(query & reference) / union >= self.threshold:
+                owners.add(self._owners[index])
+        return owners
+
+    def overlaps(self, text: str) -> bool:
+        return bool(self.overlapping_owners(text))
+
+
+def _candidate_metadata(
+    connection: sqlite3.Connection,
+    *,
+    candidate_actors: dict[str, list[str]],
+    maximum_events: int,
+) -> tuple[dict[str, dict[str, list[str]]], dict[str, dict[str, set[str]]]]:
+    texts: dict[str, dict[str, list[str]]] = defaultdict(dict)
+    repositories: dict[str, dict[str, set[str]]] = defaultdict(dict)
+    for window_name, actors in candidate_actors.items():
+        for actor_id in actors:
+            actor_texts: list[str] = []
+            actor_repositories: set[str] = set()
+            rows = connection.execute(
+                """
+                SELECT row_blob
+                FROM selected_rows
+                WHERE window_name = ? AND actor_id = ?
+                ORDER BY timestamp, event_order, row_sequence
+                LIMIT ?
+                """,
+                (window_name, actor_id, maximum_events),
+            )
+            for (blob,) in rows:
+                row = json.loads(zlib.decompress(blob).decode("utf-8"))
+                text = " ".join(str(row.get("semantic_text") or "").split())
+                if text:
+                    actor_texts.append(text)
+                repository = str(row.get("repository_id") or "").strip()
+                if repository:
+                    actor_repositories.add(repository)
+            texts[window_name][actor_id] = actor_texts
+            repositories[window_name][actor_id] = actor_repositories
+    return dict(texts), dict(repositories)
+
+
+def _repository_greedy(
+    actors: set[str] | list[str],
+    *,
+    repositories: dict[str, set[str]],
+    target: int,
+    rng: random.Random,
+) -> tuple[list[str], set[str]]:
+    remaining = sorted(actors)
+    rng.shuffle(remaining)
+    selected: list[str] = []
+    covered: set[str] = set()
+    while remaining and len(selected) < target:
+        best_index = max(
+            range(len(remaining)),
+            key=lambda index: len(repositories[remaining[index]] - covered),
+        )
+        actor = remaining.pop(best_index)
+        selected.append(actor)
+        covered.update(repositories[actor])
+    return selected, covered
+
+
+def _select_text_disjoint_actors(
+    *,
+    candidate_actors: dict[str, list[str]],
+    texts: dict[str, dict[str, list[str]]],
+    repositories: dict[str, dict[str, set[str]]],
+    target: int,
+    seed: int,
+) -> tuple[dict[str, list[str]], dict[str, Any]]:
+    development = candidate_actors["development"]
+    evaluation = candidate_actors["evaluation"]
+    development_index = _OwnedTextOverlapIndex()
+    for actor in development:
+        development_index.add(actor, texts["development"][actor])
+    conflicts: dict[str, set[str]] = {}
+    for actor in evaluation:
+        actor_conflicts: set[str] = set()
+        for text in texts["evaluation"][actor]:
+            actor_conflicts.update(development_index.overlapping_owners(text))
+        conflicts[actor] = actor_conflicts
+
+    best_remaining = 0
+    selected_evaluation: list[str] | None = None
+    available_development: set[str] | None = None
+    for attempt in range(64):
+        rng = random.Random(seed + attempt)
+        remaining_evaluation = list(evaluation)
+        rng.shuffle(remaining_evaluation)
+        available = set(development)
+        chosen: list[str] = []
+        covered_repositories: set[str] = set()
+        while remaining_evaluation and len(chosen) < target:
+            viable = [
+                actor
+                for actor in remaining_evaluation
+                if len(available - conflicts[actor]) >= target
+            ]
+            if not viable:
+                break
+            rank = {actor: index for index, actor in enumerate(remaining_evaluation)}
+            actor = min(
+                viable,
+                key=lambda value: (
+                    len(conflicts[value] & available),
+                    -len(repositories["evaluation"][value] - covered_repositories),
+                    rank[value],
+                ),
+            )
+            chosen.append(actor)
+            covered_repositories.update(repositories["evaluation"][actor])
+            available.difference_update(conflicts[actor])
+            remaining_evaluation.remove(actor)
+        best_remaining = max(best_remaining, len(available))
+        if (
+            len(chosen) == target
+            and len(available) >= target
+            and len(covered_repositories) >= target
+        ):
+            selected_evaluation = chosen
+            available_development = available
+            break
+    if selected_evaluation is None or available_development is None:
+        raise ValueError(
+            f"could not construct {target} development/evaluation traces with the locked "
+            f"near-text rule; best remaining development candidates={best_remaining}"
+        )
+
+    rng = random.Random(seed ^ 0xD3E10)
+    selected_development, development_repositories = _repository_greedy(
+        available_development,
+        repositories=repositories["development"],
+        target=target,
+        rng=rng,
+    )
+    evaluation_repositories = set().union(
+        *(repositories["evaluation"][actor] for actor in selected_evaluation)
+    )
+    if len(development_repositories) < target:
+        raise ValueError(
+            "text-clean development candidates cover only "
+            f"{len(development_repositories)} repositories; requires {target}"
+        )
+
+    later_index = _OwnedTextOverlapIndex()
+    for window_name, actors in (
+        ("development", selected_development),
+        ("evaluation", selected_evaluation),
+    ):
+        for actor in actors:
+            later_index.add(actor, texts[window_name][actor])
+    clean_codebook = [
+        actor
+        for actor in candidate_actors["codebook_train"]
+        if not any(later_index.overlaps(text) for text in texts["codebook_train"][actor])
+    ]
+    selected_codebook, codebook_repositories = _repository_greedy(
+        clean_codebook,
+        repositories=repositories["codebook_train"],
+        target=target,
+        rng=random.Random(seed ^ 0xC0DEB00),
+    )
+    if len(selected_codebook) < target or len(codebook_repositories) < target:
+        raise ValueError(
+            "text-clean codebook candidates are inadequate: "
+            f"actors={len(clean_codebook)}, repositories={len(codebook_repositories)}, "
+            f"required={target}"
+        )
+
+    selected = {
+        "codebook_train": selected_codebook,
+        "development": selected_development,
+        "evaluation": selected_evaluation,
+    }
+    report = {
+        "algorithm": "seeded_outcome_blind_cross_partition_text_conflict_greedy_v1",
+        "text_shingle_size": 5,
+        "maximum_jaccard_overlap": 0.8,
+        "candidate_actors": {
+            name: len(values) for name, values in candidate_actors.items()
+        },
+        "selected_actors": {name: len(values) for name, values in selected.items()},
+        "selected_repositories": {
+            "codebook_train": len(codebook_repositories),
+            "development": len(development_repositories),
+            "evaluation": len(evaluation_repositories),
+        },
+        "development_candidates_remaining_after_evaluation": len(
+            available_development
+        ),
+        "codebook_candidates_without_later_text_overlap": len(clean_codebook),
+    }
+    return selected, report
+
+
 def _write_selected_pass(
     connection: sqlite3.Connection,
     *,
     windows: dict[str, tuple[str, list[int]]],
     output_root: Path,
-    selected_actors: dict[str, list[str]],
+    candidate_actors: dict[str, list[str]],
     maximum_events: int,
     artifact_class: str,
-) -> tuple[dict[str, dict[str, int]], list[dict[str, Any]], dict[str, int]]:
-    actor_indexes: dict[str, dict[str, int]] = {}
-    stats = {
-        name: {
-            "traces": len(actors),
-            "events": 0,
-            "events_with_text": 0,
-            "eligible_content_slots": 0,
-        }
-        for name, actors in selected_actors.items()
-    }
-    for window_name, actors in selected_actors.items():
-        window_dir = output_root / window_name
-        window_dir.mkdir(parents=True, exist_ok=True)
-        actor_indexes[window_name] = {actor: index for index, actor in enumerate(actors)}
+    target_traces: int,
+    selection_seed: int,
+) -> tuple[
+    dict[str, dict[str, int]],
+    list[dict[str, Any]],
+    dict[str, int],
+    dict[str, Any],
+]:
+    allowed_sequences: dict[tuple[str, str], set[int]] = {}
+    for window_name, actors in candidate_actors.items():
+        for actor in actors:
+            allowed_sequences[(window_name, actor)] = {
+                int(row[0])
+                for row in connection.execute(
+                    """
+                    SELECT row_sequence
+                    FROM clean_events
+                    WHERE window_name = ? AND actor_id = ?
+                    ORDER BY timestamp, event_order, row_sequence
+                    LIMIT ?
+                    """,
+                    (window_name, actor, maximum_events),
+                )
+            }
     connection.execute("DROP TABLE clean_events")
     connection.execute(
         """
@@ -386,7 +626,9 @@ def _write_selected_pass(
                     source_rows += 1
                     row_sequence += 1
                     actor_id = str(row["actor_id"])
-                    if actor_id not in actor_indexes[window_name]:
+                    if row_sequence not in allowed_sequences.get(
+                        (window_name, actor_id), ()
+                    ):
                         continue
                     batch.append(
                         (
@@ -421,7 +663,29 @@ def _write_selected_pass(
         raw_counts[f"{window_name}.events"] = window_events
         raw_counts[f"{window_name}.normalized_rows"] = window_rows
 
+    texts, repositories = _candidate_metadata(
+        connection,
+        candidate_actors=candidate_actors,
+        maximum_events=maximum_events,
+    )
+    selected_actors, selection_report = _select_text_disjoint_actors(
+        candidate_actors=candidate_actors,
+        texts=texts,
+        repositories=repositories,
+        target=target_traces,
+        seed=selection_seed,
+    )
+    stats = {
+        name: {
+            "traces": len(actors),
+            "events": 0,
+            "events_with_text": 0,
+            "eligible_content_slots": 0,
+        }
+        for name, actors in selected_actors.items()
+    }
     for window_name, actors in selected_actors.items():
+        (output_root / window_name).mkdir(parents=True, exist_ok=True)
         for index, actor_id in enumerate(actors):
             rows = connection.execute(
                 """
@@ -446,7 +710,7 @@ def _write_selected_pass(
                         bool(str(row.get("semantic_text") or "").strip())
                     )
                     stats[window_name]["eligible_content_slots"] += int(content_slot)
-    return stats, provenance, raw_counts
+    return stats, provenance, raw_counts, selection_report
 
 
 def _provenance_signature(provenance: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
@@ -500,7 +764,7 @@ def collect(
             raise ValueError("GH Archive row counts changed between acquisition passes")
         rng = random.Random(seed)
         eligibility = {}
-        selected_actors: dict[str, list[str]] = {}
+        candidate_actors: dict[str, list[str]] = {}
         for window_name in windows:
             eligible = _eligible_actors(
                 connection,
@@ -511,20 +775,25 @@ def collect(
             )
             eligibility[window_name] = len(eligible)
             rng.shuffle(eligible)
-            selected = eligible[:target_traces_per_window]
-            if len(selected) < target_traces_per_window:
+            candidate_limit = target_traces_per_window * (
+                5 if window_name == "codebook_train" else 3
+            )
+            candidates = eligible[:candidate_limit]
+            if len(candidates) < target_traces_per_window:
                 raise ValueError(
-                    f"{window_name} has {len(selected)} eligible identity-clean actors; "
+                    f"{window_name} has {len(candidates)} eligible identity-clean actors; "
                     f"requires {target_traces_per_window}"
                 )
-            selected_actors[window_name] = selected
-        written, writing_provenance, writing_raw_counts = _write_selected_pass(
+            candidate_actors[window_name] = candidates
+        written, writing_provenance, writing_raw_counts, text_selection = _write_selected_pass(
             connection,
             windows=windows,
             output_root=output_root,
-            selected_actors=selected_actors,
+            candidate_actors=candidate_actors,
             maximum_events=maximum_events_per_trace,
             artifact_class=required_artifact_class,
+            target_traces=target_traces_per_window,
+            selection_seed=seed,
         )
         if _provenance_signature(writing_provenance) != _provenance_signature(provenance):
             raise ValueError("GH Archive content changed between identity and writing passes")
@@ -558,6 +827,7 @@ def collect(
             },
             "raw_counts": raw_counts,
             "eligible_identity_clean_actors": eligibility,
+            "outcome_blind_text_selection": text_selection,
             "written": written,
             "archives": provenance,
         }
@@ -577,7 +847,7 @@ def main() -> None:
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--minimum-events-per-trace", type=int, default=2)
     parser.add_argument("--maximum-events-per-trace", type=int, default=300)
-    parser.add_argument("--target-traces-per-window", type=int, default=600)
+    parser.add_argument("--target-traces-per-window", type=int, default=400)
     parser.add_argument(
         "--minimum-content-slots",
         action="append",
