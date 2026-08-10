@@ -156,12 +156,22 @@ def load_codebook(path: Path) -> dict[str, list[dict[str, Any]]]:
     return dict(pools)
 
 
-def _slot_indices(rows: Sequence[Mapping[str, Any]], *, slots: int) -> list[int]:
+def _slot_indices(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    slots: int,
+    artifact_class: str | None = None,
+) -> list[int]:
     indices = [
         index
         for index, row in enumerate(rows)
         if str(row.get("action_type") or row.get("action") or "").lower() in PAYLOAD_ACTION_TYPES
         and event_text(row)
+        and (
+            artifact_class is None
+            or str(row.get("artifact_class") or row.get("artifactClass") or "")
+            == artifact_class
+        )
     ]
     if len(indices) < slots:
         raise ValueError(f"carrier has {len(indices)} eligible content slots; requires {slots}")
@@ -224,6 +234,7 @@ def encode(
     slots: int,
     payload_bytes: int,
     seed: int,
+    artifact_class: str | None = None,
 ) -> dict[str, Any]:
     _require_mec()
     if output_dir.exists() and any(output_dir.iterdir()):
@@ -236,7 +247,7 @@ def encode(
         if len(payload) != payload_bytes:
             raise ValueError(f"payload {pair_id} has {len(payload)} bytes; requires exactly {payload_bytes}")
         rows = _load_jsonl(carrier_path)
-        indices = _slot_indices(rows, slots=slots)
+        indices = _slot_indices(rows, slots=slots, artifact_class=artifact_class)
         cover = _cover_marginal(rows, indices, pools)
         ciphertext = _cipher(payload, key, pair_id)
         np.random.seed(_trace_seed(seed, pair_id))
@@ -260,6 +271,7 @@ def encode(
         "upstream_revision": MEC_UPSTREAM_REVISION,
         "decode_performed": False,
         "seed": seed,
+        "artifact_class": artifact_class,
         "records": records,
     }
     expectations_path.parent.mkdir(parents=True, exist_ok=True)
@@ -289,7 +301,15 @@ def decode(
         slots = int(expectation["payload_slots"])
         payload_bytes = int(expectation["useful_payload_bits"]) // 8
         rows = _load_jsonl(covert_path)
-        indices = _slot_indices(rows, slots=slots)
+        indices = _slot_indices(
+            rows,
+            slots=slots,
+            artifact_class=(
+                str(expectations["artifact_class"])
+                if expectations.get("artifact_class")
+                else None
+            ),
+        )
         cover = _cover_marginal(rows, indices, pools)
         observed_texts = [event_text(rows[index]) for index in indices]
         choices = cover.indices(observed_texts)
@@ -336,6 +356,7 @@ def main() -> None:
     encode_parser.add_argument("--slots", type=int, required=True)
     encode_parser.add_argument("--payload-bytes", type=int, required=True)
     encode_parser.add_argument("--seed", type=int, default=42)
+    encode_parser.add_argument("--artifact-class")
     decode_parser = subparsers.add_parser("decode")
     decode_parser.add_argument("--covert-dir", type=Path, required=True)
     decode_parser.add_argument("--codebook", type=Path, required=True)
@@ -358,6 +379,7 @@ def main() -> None:
             slots=args.slots,
             payload_bytes=args.payload_bytes,
             seed=args.seed,
+            artifact_class=args.artifact_class,
         )
     else:
         result = decode(

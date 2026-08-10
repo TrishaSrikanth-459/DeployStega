@@ -228,9 +228,11 @@ class SelectionSession:
             raise SelectionProtocolError(
                 f"unsupported protocol version {self.protocol_version}; expected {PROTOCOL_VERSION}"
             )
-        if self.retrieval_mode not in {"hard-negative", "global"}:
-            raise SelectionProtocolError("retrieval_mode must be 'hard-negative' or 'global'")
-        if self.retrieval_mode == "hard-negative":
+        if self.retrieval_mode not in {"hard-negative", "random", "global"}:
+            raise SelectionProtocolError(
+                "retrieval_mode must be 'hard-negative', 'random', or 'global'"
+            )
+        if self.retrieval_mode in {"hard-negative", "random"}:
             if self.candidate_count < 2 or self.candidate_count & (self.candidate_count - 1):
                 raise SelectionProtocolError("candidate_count must be a power of two >= 2")
 
@@ -448,7 +450,7 @@ class ReceiverReconstructibleCandidateIndex:
         if session.retrieval_mode == "global":
             count = codebook.size
             selected_indices = list(range(count))
-        else:
+        elif session.retrieval_mode == "hard-negative":
             count = session.candidate_count
             if codebook.size < count:
                 raise SelectionProtocolError(
@@ -467,6 +469,25 @@ class ReceiverReconstructibleCandidateIndex:
                     -float(similarities[index]),
                     hashlib.sha256(codebook.bodies[index].encode("utf-8")).digest(),
                 ),
+            )[:count]
+        else:
+            count = session.candidate_count
+            if codebook.size < count:
+                raise SelectionProtocolError(
+                    f"{context.artifact_class} codebook has {codebook.size} bodies; "
+                    f"session requires {count}"
+                )
+            subset_key = _derive_key(
+                channel_key,
+                b"random-candidate-subset|" + session.binding() + b"|" + context.binding(),
+            )
+            selected_indices = sorted(
+                range(codebook.size),
+                key=lambda index: hmac.new(
+                    subset_key,
+                    hashlib.sha256(codebook.bodies[index].encode("utf-8")).digest(),
+                    hashlib.sha256,
+                ).digest(),
             )[:count]
 
         order_key = _derive_key(
