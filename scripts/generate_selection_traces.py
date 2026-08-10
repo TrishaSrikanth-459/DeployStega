@@ -1,450 +1,459 @@
 #!/usr/bin/env python3
-"""Generate Shivank-style selection covert traces.
+"""Generate sender traces for the operational selection protocol.
 
-This path does not ask an LLM to write carrier text. It encodes payload bits by
-selecting real benign GitHub edit bodies from a shared codebook, then places
-those bodies into benign trace skeletons. The point is to keep semantic text in
-distribution while still carrying a decodable payload.
+Generation and decoding are intentionally separate commands.  This script
+never instantiates a decoder and never reports a decode success rate.  It
+writes:
+
+* sender traces containing no payload/debug labels;
+* receiver-allowed session manifests containing public slot state only; and
+* a sender-private expectation file containing payload hashes for later scoring.
+
+The codebook directory and carrier directory must be disjoint outputs of the
+research split builder.  The channel key is read from an environment variable,
+not accepted on the command line or written to an artifact.
 """
+
 from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
-import math
+import os
 import random
 import shutil
 import sys
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
 
-from runtime_env import apply_memory_limit, load_env_file  # noqa: E402
 from routing.semantic.selection_encoder import (  # noqa: E402
-    SelectionDecoder,
+    PROTOCOL_VERSION,
+    PublicSlotContext,
+    SelectionCapacityError,
     SelectionEncoder,
-    _bitlist_to_bytes,
-    _bitlist_to_int,
-    _bytes_to_bitlist,
-    _int_to_bitlist,
-    _xor_stream,
+    SelectionProtocolError,
+    SelectionSession,
+    codebook_manifest_id,
+    event_text,
     load_codebooks_from_traces,
+    set_event_text,
+    write_session_manifest,
 )
-from sklearn.feature_extraction.text import TfidfVectorizer  # noqa: E402
-from sklearn.metrics.pairwise import linear_kernel  # noqa: E402
+from runtime_env import apply_memory_limit, load_env_file  # noqa: E402
+from validate_research_splits import validate_split_root  # noqa: E402
 
 load_env_file(PROJECT_ROOT)
 apply_memory_limit()
 
-TEXT_KEYS = ("semantic_text", "text", "body", "message", "content", "title")
 
-
-def event_text(event: Dict[str, Any]) -> str:
-    for key in TEXT_KEYS:
-        value = event.get(key)
-        if value is not None and str(value).strip():
-            return str(value).replace("\x00", "").strip()
-    return ""
-
-
-def set_event_text(event: Dict[str, Any], text: str) -> None:
-    # Keep semantic_text canonical for the project while avoiding stale aliases.
-    event["semantic_text"] = text
-    for key in ("text", "body", "message", "content", "title"):
-        if key in event:
-            event[key] = text
-
-
-def load_trace_templates(
-    benign_dir: Path,
-    *,
-    artifact_class: str,
-    min_slots: int,
-) -> List[Tuple[Path, List[Dict[str, Any]], List[int]]]:
-    templates: List[Tuple[Path, List[Dict[str, Any]], List[int]]] = []
-    for path in sorted(benign_dir.glob("*.jsonl")):
-        rows: List[Dict[str, Any]] = []
-        slots: List[int] = []
-        try:
-            with path.open("r", encoding="utf-8", errors="ignore") as handle:
-                for line in handle:
-                    if not line.strip():
-                        continue
-                    obj = json.loads(line)
-                    if not isinstance(obj, dict):
-                        continue
-                    idx = len(rows)
-                    rows.append(obj)
-                    action = str(obj.get("action") or obj.get("action_type") or "").strip().lower()
-                    cls = str(obj.get("artifact_class") or obj.get("artifactClass") or "")
-                    if cls == artifact_class and action == "edit" and event_text(obj):
-                        slots.append(idx)
-        except Exception:
-            continue
-        if len(slots) >= min_slots:
-            templates.append((path, rows, slots))
-    return templates
-
-
-def load_secrets(secrets_dir: Path, *, max_secret_bytes: int) -> List[Tuple[str, str]]:
-    secrets: List[Tuple[str, str]] = []
-    for path in sorted(secrets_dir.glob("*.txt")):
-        text = path.read_text(encoding="utf-8", errors="ignore").strip()
-        if not text:
-            continue
-        if len(text.encode("utf-8")) > max_secret_bytes:
-            continue
-        stem = path.stem.replace("secret_", "")
-        secrets.append((stem, text))
-    return secrets
-
-
-class HardNegativeIndex:
-    """Retrieve same-distribution candidate bodies near a public artifact body."""
-
-    def __init__(self, bodies: Sequence[str], *, candidates: int):
-        if candidates < 2 or candidates & (candidates - 1):
-            raise ValueError("hard-negative candidate count must be a power of two >= 2")
-        if len(bodies) < candidates + 1:
-            raise ValueError("not enough bodies for hard-negative candidate pool")
-        self.bodies = list(bodies)
-        self.candidates = int(candidates)
-        self.bits_per_selection = int(math.log2(self.candidates))
-        self.vectorizer = TfidfVectorizer(
-            lowercase=True,
-            strip_accents="unicode",
-            ngram_range=(1, 2),
-            min_df=1,
-            max_features=50000,
-        )
-        self.matrix = self.vectorizer.fit_transform(self.bodies)
-        self._cache: Dict[str, Tuple[int, ...]] = {}
-
-    def candidates_for(self, query: str) -> Tuple[int, ...]:
-        key = query.strip()[:4000]
-        cached = self._cache.get(key)
-        if cached is not None:
-            return cached
-        q = self.vectorizer.transform([key])
-        sims = linear_kernel(q, self.matrix).ravel()
-        order = sims.argsort()[::-1]
-        chosen: List[int] = []
-        query_norm = " ".join(key.lower().split())
-        for idx in order:
-            body = self.bodies[int(idx)]
-            if " ".join(body.lower().split()) == query_norm:
+def _load_jsonl(path: Path) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    with path.open("r", encoding="utf-8", errors="strict") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
                 continue
-            chosen.append(int(idx))
-            if len(chosen) >= self.candidates:
-                break
-        if len(chosen) < self.candidates:
-            raise RuntimeError("hard-negative retrieval produced too few candidates")
-        result = tuple(chosen)
-        self._cache[key] = result
-        return result
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise SelectionProtocolError(f"invalid JSON in {path}:{line_number}: {exc}") from exc
+            if not isinstance(value, dict):
+                raise SelectionProtocolError(f"expected object in {path}:{line_number}")
+            rows.append(value)
+    return rows
 
 
-def encode_hard_negative(
-    secret: str,
-    *,
-    slot_queries: Sequence[str],
-    index: HardNegativeIndex,
-    nonce: str,
-) -> Tuple[List[str], Dict[str, Any]]:
-    raw = secret.encode("utf-8")
-    bits = _bytes_to_bitlist(_xor_stream(raw, nonce=nonce))
-    k = index.bits_per_selection
-    needed = (len(bits) + k - 1) // k
-    if needed > len(slot_queries):
-        raise ValueError(f"secret needs {needed} slots but template has {len(slot_queries)}")
-    bodies: List[str] = []
-    selected_values: List[int] = []
-    for offset in range(needed):
-        chunk = bits[offset * k:(offset + 1) * k]
-        if len(chunk) < k:
-            chunk = chunk + [0] * (k - len(chunk))
-        value = _bitlist_to_int(chunk)
-        cand = index.candidates_for(slot_queries[offset])
-        bodies.append(index.bodies[cand[value]])
-        selected_values.append(value)
-    return bodies, {
-        "encoding": "hard_negative_selection_v1",
-        "nonce": nonce,
-        "message_bytes": len(raw),
-        "bits_per_selection": k,
-        "selected_values": selected_values,
-    }
-
-
-def decode_hard_negative(
-    bodies: Sequence[str],
-    *,
-    slot_queries: Sequence[str],
-    index: HardNegativeIndex,
-    metadata: Dict[str, Any],
-) -> Optional[str]:
-    k = int(metadata["bits_per_selection"])
-    bits: List[int] = []
-    body_to_index = {body: i for i, body in enumerate(index.bodies)}
-    for body, query in zip(bodies, slot_queries):
-        global_idx = body_to_index.get(body)
-        if global_idx is None:
-            return None
-        cand = index.candidates_for(query)
-        try:
-            value = cand.index(global_idx)
-        except ValueError:
-            return None
-        bits.extend(_int_to_bitlist(value, k))
-    message_bytes = int(metadata["message_bytes"])
-    bits = bits[:message_bytes * 8]
-    raw = _xor_stream(_bitlist_to_bytes(bits), nonce=str(metadata["nonce"]))[:message_bytes]
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return raw.decode("utf-8", errors="replace")
-
-
-def write_jsonl(path: Path, rows: Iterable[Dict[str, Any]]) -> None:
+def _write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as handle:
         for row in rows:
-            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+            handle.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
-def make_receiver_events(
-    rows: Sequence[Dict[str, Any]],
+def _payload_slots(
+    rows: Sequence[Mapping[str, Any]],
     *,
-    payload_slots: Sequence[int],
-    rng: random.Random,
-) -> List[Dict[str, Any]]:
-    """Receiver trace used for pairwise coupling diagnostics.
+    artifact_class: str,
+) -> Tuple[List[int], List[PublicSlotContext]]:
+    indices: List[int] = []
+    contexts: List[PublicSlotContext] = []
+    for row_index, row in enumerate(rows):
+        event_class = str(row.get("artifact_class") or row.get("artifactClass") or "")
+        action = str(row.get("action_type") or row.get("action") or "").lower()
+        if event_class != artifact_class or action != "edit" or not event_text(row):
+            continue
+        context = PublicSlotContext.from_event(row, sequence=len(contexts))
+        if context.artifact_class != artifact_class:
+            raise SelectionProtocolError("slot context changed artifact class during canonicalization")
+        indices.append(row_index)
+        contexts.append(context)
+    return indices, contexts
 
-    Receiver logs are event logs, not decode summaries: the receiver reads the
-    payload-bearing artifacts after a plausible delay. Reliability metadata is
-    still recorded in the generation summary.
-    """
-    receiver_rows: List[Dict[str, Any]] = []
-    for out_idx, row_idx in enumerate(payload_slots):
-        source = rows[row_idx]
-        receiver = dict(source)
-        receiver["role"] = "receiver"
-        receiver["epoch"] = out_idx
-        receiver["action_type"] = "view"
-        receiver["timestamp"] = float(source.get("timestamp") or 0.0) + rng.randint(600, 24 * 3600)
-        receiver["semantic_content_type"] = f"{receiver.get('artifact_class', 'unknown')}:view"
-        receiver["paired_sender_timestamp"] = source.get("timestamp")
-        receiver["paired_sender_action_type"] = source.get("action_type") or source.get("action")
-        receiver.pop("payload_chunk_index", None)
-        receiver.pop("payload_bits", None)
-        receiver_rows.append(receiver)
-    receiver_rows.sort(key=lambda event: float(event.get("timestamp") or 0.0))
-    return receiver_rows
+
+def _load_templates(
+    carrier_dir: Path,
+    *,
+    artifact_class: str,
+) -> List[Tuple[Path, List[Dict[str, Any]], List[int], List[PublicSlotContext]]]:
+    templates: List[Tuple[Path, List[Dict[str, Any]], List[int], List[PublicSlotContext]]] = []
+    for path in sorted(carrier_dir.glob("*.jsonl")):
+        rows = _load_jsonl(path)
+        indices, contexts = _payload_slots(rows, artifact_class=artifact_class)
+        if contexts:
+            templates.append((path, rows, indices, contexts))
+    return templates
+
+
+def _load_secrets(secrets_dir: Path, *, max_secret_bytes: int) -> List[Tuple[str, str]]:
+    secrets: List[Tuple[str, str]] = []
+    for path in sorted(secrets_dir.glob("*.txt")):
+        text = path.read_text(encoding="utf-8", errors="strict").strip()
+        if not text:
+            continue
+        if len(text.encode("utf-8")) <= max_secret_bytes:
+            secrets.append((path.stem.removeprefix("secret_"), text))
+    return secrets
+
+
+def _prepare_output(output_dir: Path, *, overwrite: bool) -> None:
+    if output_dir.exists() and any(output_dir.iterdir()):
+        if not overwrite:
+            raise SelectionProtocolError(
+                f"output directory is not empty: {output_dir}; pass --overwrite to replace it"
+            )
+        # Resolve and validate a narrow target before removing generated output.
+        resolved = output_dir.resolve()
+        if resolved == PROJECT_ROOT.resolve() or PROJECT_ROOT.resolve() not in resolved.parents:
+            raise SelectionProtocolError(
+                "refusing to overwrite an output directory outside the repository or the repository root"
+            )
+        shutil.rmtree(resolved)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+
+def _validate_split_report(
+    report_path: Path | None,
+    *,
+    codebook_dir: Path,
+    carrier_dir: Path,
+    allow_unvalidated: bool,
+) -> Dict[str, Any]:
+    if report_path is None:
+        if allow_unvalidated:
+            return {"status": "unvalidated_diagnostic", "report": None}
+        raise SelectionProtocolError(
+            "a successful --split-validation-report is required; use "
+            "--allow-unvalidated-splits only for tests and diagnostics"
+        )
+    value = json.loads(report_path.read_text(encoding="utf-8"))
+    if value.get("status") != "valid":
+        raise SelectionProtocolError(f"split validation report is not valid: {report_path}")
+    split_root = Path(str(value["split_root"])).resolve()
+    expected_codebook_dir = split_root / "codebook_train"
+    allowed_carrier_dirs = {
+        split_root / "development" / "carriers",
+        split_root / "evaluation" / "carriers",
+    }
+    if codebook_dir.resolve() != expected_codebook_dir:
+        raise SelectionProtocolError(
+            f"codebook directory must be the validated codebook split: {expected_codebook_dir}"
+        )
+    if carrier_dir.resolve() not in allowed_carrier_dirs:
+        raise SelectionProtocolError(
+            "carrier directory must be a validated development/evaluation carrier split"
+        )
+
+    # A report can become stale after any split file changes. Re-run the
+    # authoritative checks and require its immutable digests to agree.
+    fresh = validate_split_root(split_root)
+    for key in ("split_manifest_sha256", "codebook_pool_sha256"):
+        if value.get(key) != fresh.get(key):
+            raise SelectionProtocolError(
+                f"split validation report is stale or inconsistent for {key}; rerun validation"
+            )
+    return {
+        "status": "valid",
+        "report": str(report_path.resolve()),
+        "split_root": str(split_root),
+        "split_manifest_sha256": fresh["split_manifest_sha256"],
+        "codebook_pool_sha256": fresh["codebook_pool_sha256"],
+    }
 
 
 def generate_selection_traces(
     *,
-    benign_dir: Path,
+    codebook_dir: Path,
+    carrier_dir: Path,
     secrets_dir: Path,
     output_dir: Path,
+    channel_key: str,
+    channel_id: str,
     num_traces: int,
     seed: int,
     max_secret_bytes: int,
     artifact_class: str,
-    codebook_key: str,
     min_body_chars: int,
     max_body_chars: int,
     retrieval_mode: str,
     hard_negative_candidates: int,
+    overwrite: bool,
+    split_validation_report: Path | None,
+    allow_unvalidated_splits: bool,
 ) -> Dict[str, Any]:
-    rng = random.Random(seed)
-    if output_dir.exists():
-        shutil.rmtree(output_dir)
+    if codebook_dir.resolve() == carrier_dir.resolve():
+        raise SelectionProtocolError("codebook and carrier directories must be different splits")
+    if num_traces < 1:
+        raise SelectionProtocolError("num_traces must be positive")
+    if max_secret_bytes < 1:
+        raise SelectionProtocolError("max_secret_bytes must be positive")
+    if min_body_chars < 1 or max_body_chars < min_body_chars:
+        raise SelectionProtocolError("body length bounds must satisfy 1 <= minimum <= maximum")
+    if retrieval_mode == "hard-negative" and (
+        hard_negative_candidates < 2
+        or hard_negative_candidates & (hard_negative_candidates - 1)
+    ):
+        raise SelectionProtocolError(
+            "hard_negative_candidates must be a power of two greater than or equal to two"
+        )
+
+    split_validation = _validate_split_report(
+        split_validation_report,
+        codebook_dir=codebook_dir,
+        carrier_dir=carrier_dir,
+        allow_unvalidated=allow_unvalidated_splits,
+    )
+
+    _prepare_output(output_dir, overwrite=overwrite)
     sender_dir = output_dir / "sender"
-    receiver_dir = output_dir / "receiver"
+    manifest_dir = output_dir / "receiver_session_manifests"
     sender_dir.mkdir(parents=True, exist_ok=True)
-    receiver_dir.mkdir(parents=True, exist_ok=True)
+    manifest_dir.mkdir(parents=True, exist_ok=True)
 
     codebooks = load_codebooks_from_traces(
-        str(benign_dir),
-        key=codebook_key,
+        codebook_dir,
         artifact_classes=(artifact_class,),
         min_chars=min_body_chars,
         max_chars=max_body_chars,
         max_bodies_per_class=65536,
     )
     if artifact_class not in codebooks:
-        raise SystemExit(f"No selection codebook available for {artifact_class}")
-    encoder = SelectionEncoder(codebooks, default_artifact_class=artifact_class)
-    decoder = SelectionDecoder(codebooks)
-    hard_index: Optional[HardNegativeIndex] = None
-    if retrieval_mode == "hard-negative":
-        hard_index = HardNegativeIndex(codebooks[artifact_class].bodies, candidates=hard_negative_candidates)
-        bits_per_selection = hard_index.bits_per_selection
-    else:
-        bits_per_selection = codebooks[artifact_class].bits_per_selection
+        raise SelectionProtocolError(f"no selection codebook available for {artifact_class}")
+    if (
+        retrieval_mode == "hard-negative"
+        and codebooks[artifact_class].size < hard_negative_candidates
+    ):
+        raise SelectionProtocolError(
+            f"{artifact_class} codebook has {codebooks[artifact_class].size} bodies but "
+            f"hard-negative retrieval requires {hard_negative_candidates}"
+        )
+    encoder = SelectionEncoder(codebooks, channel_key=channel_key)
+    manifest_id = codebook_manifest_id(codebooks)
 
-    # We preserve one benign trace skeleton per covert trace. Capacity is bounded
-    # by the number of same-class edit slots available in that skeleton.
-    max_chunks = (max_secret_bytes * 8 + bits_per_selection - 1) // bits_per_selection
-    templates = load_trace_templates(benign_dir, artifact_class=artifact_class, min_slots=max_chunks)
+    templates = _load_templates(carrier_dir, artifact_class=artifact_class)
     if not templates:
-        raise SystemExit(
-            f"No benign trace skeletons with at least {max_chunks} {artifact_class}:edit slots"
+        raise SelectionProtocolError(
+            f"no carrier traces contain {artifact_class}:edit slots under {carrier_dir}"
+        )
+    secrets = _load_secrets(secrets_dir, max_secret_bytes=max_secret_bytes)
+    if not secrets:
+        raise SelectionProtocolError(
+            f"no non-empty secrets of at most {max_secret_bytes} bytes found under {secrets_dir}"
         )
 
-    secrets = load_secrets(secrets_dir, max_secret_bytes=max_secret_bytes)
-    if not secrets:
-        raise SystemExit(f"No secrets <= {max_secret_bytes} bytes found in {secrets_dir}")
+    rng = random.Random(seed)
     rng.shuffle(secrets)
-
     generated = 0
-    skipped_capacity = 0
-    verification_passed = 0
+    capacity_skips = 0
     trace_reports: List[Dict[str, Any]] = []
+    private_expectations: List[Dict[str, Any]] = []
 
     for secret_id, secret_text in secrets:
         if generated >= num_traces:
             break
-        if retrieval_mode == "hard-negative":
-            assert hard_index is not None
-            needed = (len(secret_text.encode("utf-8")) * 8 + hard_index.bits_per_selection - 1) // hard_index.bits_per_selection
-        else:
-            encoding = encoder.encode(secret_text, artifact_class_sequence=[artifact_class] * 10000)
-            needed = len(encoding.chunks)
-        viable = [tpl for tpl in templates if len(tpl[2]) >= needed]
-        if not viable:
-            skipped_capacity += 1
+        opaque_message_id = hmac.new(
+            channel_key.encode("utf-8"),
+            (
+                f"message-id|{channel_id}|{seed}|{secret_id}|".encode("utf-8")
+                + secret_text.encode("utf-8")
+            ),
+            hashlib.sha256,
+        ).hexdigest()[:32]
+        session = SelectionSession(
+            channel_id=channel_id,
+            message_id=opaque_message_id,
+            codebook_id=manifest_id,
+            retrieval_mode=retrieval_mode,
+            candidate_count=hard_negative_candidates,
+        )
+
+        chosen: Tuple[
+            Path,
+            List[Dict[str, Any]],
+            List[int],
+            List[PublicSlotContext],
+            Any,
+        ] | None = None
+        for template_path, template_rows, indices, contexts in rng.sample(templates, len(templates)):
+            try:
+                encoding = encoder.encode(secret_text, contexts=contexts, session=session)
+            except SelectionCapacityError:
+                continue
+            chosen = (template_path, template_rows, indices, contexts, encoding)
+            break
+
+        if chosen is None:
+            capacity_skips += 1
             continue
 
-        template_path, template_rows, slots = rng.choice(viable)
+        template_path, template_rows, indices, contexts, encoding = chosen
+        used_contexts = contexts[: len(encoding.chunks)]
+        used_indices = indices[: len(encoding.chunks)]
         rows = [dict(row) for row in template_rows]
-        experiment_id = f"selection_{secret_id}"
-        user_key = f"covert_{secret_id}"
+        trace_id = f"trace_{generated:06d}"
 
-        for event_idx, row in enumerate(rows):
+        for event_index, row in enumerate(rows):
             row["role"] = "sender"
-            row["user_key"] = user_key
-            row["experiment_id"] = experiment_id
-            if "epoch" not in row:
-                row["epoch"] = event_idx
+            row["user_key"] = trace_id
+            row["source_trace_id"] = trace_id
+            row.setdefault("epoch", event_index)
 
-        payload_bodies: List[str] = []
-        payload_metadata: Dict[str, Any]
-        slot_queries = [event_text(rows[idx]) for idx in slots[:needed]]
-        if retrieval_mode == "hard-negative":
-            assert hard_index is not None
-            nonce = hashlib.sha256(f"{codebook_key}:{seed}:{secret_id}".encode()).hexdigest()[:16]
-            payload_bodies, payload_metadata = encode_hard_negative(
-                secret_text,
-                slot_queries=slot_queries,
-                index=hard_index,
-                nonce=nonce,
-            )
-            decoded = decode_hard_negative(
-                payload_bodies,
-                slot_queries=slot_queries,
-                index=hard_index,
-                metadata=payload_metadata,
-            )
-        else:
-            payload_bodies = [chunk.body for chunk in encoding.chunks]
-            payload_metadata = encoding.to_metadata()
-            decoded = decoder.decode(payload_bodies, payload_metadata)
+        for chunk, row_index, context in zip(encoding.chunks, used_indices, used_contexts):
+            if chunk.artifact_class != context.artifact_class:
+                raise SelectionProtocolError("encoder emitted a body for the wrong artifact class")
+            row = rows[row_index]
+            set_event_text(row, chunk.body)
+            row["semantic_content_type"] = f"{context.artifact_class}:edit"
+            # No payload marker, encoder label, chunk number, or bit count is
+            # written to an observer-visible trace.
+            row.pop("semantic_label", None)
+            row.pop("payload_chunk_index", None)
+            row.pop("payload_bits", None)
 
-        for chunk_index, (body, row_idx) in enumerate(zip(payload_bodies, slots)):
-            row = rows[row_idx]
-            set_event_text(row, body)
-            row["semantic_content_type"] = f"{artifact_class}:edit"
-            row["payload_chunk_index"] = chunk_index
-            row["payload_bits"] = bits_per_selection
+        trace_name = f"{trace_id}.jsonl"
+        manifest_name = f"{trace_id}.session.json"
+        _write_jsonl(sender_dir / trace_name, rows)
+        write_session_manifest(
+            manifest_dir / manifest_name,
+            session=session,
+            contexts=used_contexts,
+        )
 
-        ok = decoded == secret_text
-        verification_passed += int(ok)
-
-        out_name = f"trace_{generated:06d}.jsonl"
-        recv_name = out_name
-        write_jsonl(sender_dir / out_name, rows)
-        write_jsonl(receiver_dir / recv_name, make_receiver_events(rows, payload_slots=slots[:needed], rng=rng))
-        trace_reports.append({
-            "trace": out_name,
-            "receiver_trace": recv_name,
-            "secret_id": secret_id,
-            "secret_bytes": len(secret_text.encode("utf-8")),
-            "payload_chunks": len(payload_bodies),
-            "source_template": template_path.name,
-            "verification_passed": ok,
-        })
+        trace_reports.append(
+            {
+                "trace": trace_name,
+                "receiver_session_manifest": manifest_name,
+                "source_template": template_path.name,
+                "payload_bytes": encoding.payload_bytes,
+                "framed_bytes": encoding.frame_bytes,
+                "payload_slots": len(encoding.chunks),
+                "anchor_sources": sorted({context.anchor_source for context in used_contexts}),
+            }
+        )
+        private_expectations.append(
+            {
+                "trace": trace_name,
+                "message_id": opaque_message_id,
+                "source_secret_id": secret_id,
+                "payload_sha256": hashlib.sha256(secret_text.encode("utf-8")).hexdigest(),
+                "payload_bytes": len(secret_text.encode("utf-8")),
+            }
+        )
         generated += 1
 
-    success_rate = verification_passed / generated if generated else 0.0
     summary = {
-        "encoding": retrieval_mode + "_selection_v1",
-        "generator": "generate_selection_traces.py",
-        "semantic_text_source": "real benign GitHub edit bodies selected from keyed codebook",
+        "protocol": "deploystega-selection",
+        "protocol_version": PROTOCOL_VERSION,
+        "generator": "scripts/generate_selection_traces.py",
+        "decode_performed": False,
+        "receiver_evidence": "not collected by this command",
+        "channel_id": channel_id,
         "retrieval_mode": retrieval_mode,
-        "hard_negative_candidates": hard_negative_candidates if retrieval_mode == "hard-negative" else None,
-        "trace_skeleton_source": "benign trace skeletons; event timing/action structure preserved",
+        "hard_negative_candidates": (
+            hard_negative_candidates if retrieval_mode == "hard-negative" else None
+        ),
         "artifact_class": artifact_class,
         "seed": seed,
         "requested_traces": num_traces,
         "generated_traces": generated,
-        "sender_traces": generated,
-        "receiver_traces": generated,
-        "skipped_capacity": skipped_capacity,
-        "available_secrets_after_length_cap": len(secrets),
-        "max_secret_bytes": max_secret_bytes,
+        "capacity_skips": capacity_skips,
+        "codebook_dir": str(codebook_dir.resolve()),
+        "carrier_dir": str(carrier_dir.resolve()),
+        "split_validation": split_validation,
+        "codebook_manifest_id": manifest_id,
         "codebooks": {
-            cls: {"size": cb.size, "bits_per_selection": bits_per_selection}
-            for cls, cb in sorted(codebooks.items())
+            artifact: {
+                "size": codebook.size,
+                "bits_per_global_selection": codebook.bits_per_selection,
+                "source_digest": codebook.source_digest,
+            }
+            for artifact, codebook in sorted(codebooks.items())
         },
-        "templates_available": len(templates),
-        "verification_metrics": {
-            "verification_success_rate": success_rate,
-            "verified": verification_passed,
-            "total": generated,
-        },
-        "traces": trace_reports[:200],
+        "traces": trace_reports,
     }
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "generation_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    (output_dir / "generation_summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    (output_dir / "sender_private_expectations.json").write_text(
+        json.dumps({"expectations": private_expectations}, indent=2) + "\n",
+        encoding="utf-8",
+    )
     return summary
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--benign-dir", type=Path, required=True)
+    parser.add_argument("--codebook-dir", type=Path, required=True)
+    parser.add_argument("--carrier-dir", type=Path, required=True)
     parser.add_argument("--secrets-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--channel-key-env", default="DEPLOYSTEGA_CHANNEL_KEY")
+    parser.add_argument("--channel-id", required=True)
+    parser.add_argument("--split-validation-report", type=Path)
+    parser.add_argument(
+        "--allow-unvalidated-splits",
+        action="store_true",
+        help="tests/diagnostics only; primary research requires a successful validation report",
+    )
     parser.add_argument("--num-traces", type=int, default=25)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--max-secret-bytes", type=int, default=137)
+    parser.add_argument("--max-secret-bytes", type=int, default=64)
     parser.add_argument("--artifact-class", default="PullRequest")
-    parser.add_argument("--codebook-key", default="deploystega-selection-v1")
-    parser.add_argument("--min-body-chars", type=int, default=5)
+    parser.add_argument("--min-body-chars", type=int, default=80)
     parser.add_argument("--max-body-chars", type=int, default=4000)
     parser.add_argument("--retrieval-mode", choices=("hard-negative", "global"), default="hard-negative")
     parser.add_argument("--hard-negative-candidates", type=int, default=256)
+    parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
 
+    channel_key = os.getenv(args.channel_key_env, "")
+    if not channel_key:
+        parser.error(f"environment variable {args.channel_key_env!r} is required")
+
     summary = generate_selection_traces(
-        benign_dir=args.benign_dir,
+        codebook_dir=args.codebook_dir,
+        carrier_dir=args.carrier_dir,
         secrets_dir=args.secrets_dir,
         output_dir=args.output_dir,
+        channel_key=channel_key,
+        channel_id=args.channel_id,
         num_traces=args.num_traces,
         seed=args.seed,
         max_secret_bytes=args.max_secret_bytes,
         artifact_class=args.artifact_class,
-        codebook_key=args.codebook_key,
         min_body_chars=args.min_body_chars,
         max_body_chars=args.max_body_chars,
         retrieval_mode=args.retrieval_mode,
         hard_negative_candidates=args.hard_negative_candidates,
+        overwrite=args.overwrite,
+        split_validation_report=args.split_validation_report,
+        allow_unvalidated_splits=args.allow_unvalidated_splits,
     )
-    print(json.dumps(summary, indent=2)[:4000])
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

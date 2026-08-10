@@ -1,5 +1,9 @@
 # Preclassifier-Normalized Selection Smoke Freeze (2026-06-03)
 
+> Historical version-1 diagnostic. Protocol-v2 evaluation selects the observer
+> view explicitly with `--preclassifier-normalization`; environment-gated
+> normalization must not be used for matched comparisons.
+
 This freeze captures the selection-based semantic smoke path plus an env-gated pre-classifier normalization diagnostic.
 
 Run mode:

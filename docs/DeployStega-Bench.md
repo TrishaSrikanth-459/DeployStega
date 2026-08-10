@@ -1,4 +1,10 @@
 # DeployStega-Bench
+
+> The committed `deploystega_bench_public_20260606` release is a historical
+> format-version-1 dataset. Its receiver files are metadata summaries, its
+> construction predates protocol v2, and it must not be presented as current
+> operational-receiver evidence. Publish repaired data as a new format-version-2
+> directory; do not overwrite this release.
 **Specification and Research Usage Guide**
 
 ---

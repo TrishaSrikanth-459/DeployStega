@@ -1,6 +1,8 @@
-"""
-Resumable Hugging Face extraction with checkpoint support.
-NO SMOOTHING - Raw empirical distributions only.
+"""Resumable Hugging Face prior extraction with checkpoint support.
+
+Importing this module has no notebook, filesystem, network, or package-install
+side effects. The committed artifact stores summary statistics plus bounded
+``sample_values`` arrays; it is not a dump of every raw observation.
 """
 import json
 import pickle
@@ -9,45 +11,19 @@ from datetime import datetime
 from collections import defaultdict
 from typing import Dict, Set, Tuple
 import gc
-import sys
 import os
+import random
+import statistics
+import sys
 
-# Mount Google Drive to ensure access to the DeployStega folder
-from google.colab import drive
-drive.mount('/content/drive', force_remount=True)
-
-# Find DeployStega folder and add to path
-deploystega_paths = [
-    '/content/drive/My Drive/DeployStega',
-    '/content/drive/MyDrive/DeployStega',
-]
-
-deploystega_root = None
-for path in deploystega_paths:
-    if os.path.exists(path):
-        deploystega_root = path
-        break
-
-if not deploystega_root:
-    raise RuntimeError("DeployStega folder not found in Google Drive")
-
-if deploystega_root not in sys.path:
-    sys.path.insert(0, deploystega_root)
-
-if os.getcwd() != deploystega_root:
-    os.chdir(deploystega_root)
-
-print(f"✓ Working directory: {os.getcwd()}")
-print(f"✓ Python path includes: {deploystega_root}")
-print()
+DEPLOYSTEGA_ROOT = Path(__file__).resolve().parent
+if str(DEPLOYSTEGA_ROOT) not in sys.path:
+    sys.path.insert(0, str(DEPLOYSTEGA_ROOT))
 
 try:
     from datasets import load_dataset
 except ImportError:
-    print("Installing datasets library...")
-    import subprocess
-    subprocess.check_call(["pip", "install", "datasets"])
-    from datasets import load_dataset
+    load_dataset = None
 
 # Import dataset classes
 from dataset.interaction_event import InteractionEvent
@@ -72,7 +48,10 @@ from config import (
 MAX_EVENTS_PER_USER = 50000
 BATCH_SIZE = 10000
 CHECKPOINT_INTERVAL = 200  # Save every 200 batches (2M events)
-CHECKPOINT_FILE = Path("hf_extraction_checkpoint.pkl")
+CHECKPOINT_FILE = DEPLOYSTEGA_ROOT / "hf_extraction_checkpoint.pkl"
+DEFAULT_DATASET_NAME = "shivank21/gh_archive_june_week1"
+SAMPLE_SIZE = 1000
+SAMPLE_SEED = 42
 
 
 def _get_metadata_value(event_data: Dict, key: str):
@@ -96,13 +75,16 @@ def _get_metadata_value(event_data: Dict, key: str):
 
 
 def save_checkpoint(user_events: Dict, batches_processed: int, 
-                   total_events: int, namespace_events: int):
+                   total_events: int, namespace_events: int,
+                   dataset_name: str, dataset_revision: str):
     """Save checkpoint to disk."""
     checkpoint_data = {
         'user_events': dict(user_events),
         'batches_processed': batches_processed,
         'total_events': total_events,
         'namespace_events': namespace_events,
+        'dataset_name': dataset_name,
+        'dataset_revision': dataset_revision,
         'timestamp': datetime.now().isoformat()
     }
     
@@ -115,7 +97,7 @@ def save_checkpoint(user_events: Dict, batches_processed: int,
     return CHECKPOINT_FILE
 
 
-def load_checkpoint() -> Tuple[Dict, int, int, int]:
+def load_checkpoint(dataset_name: str, dataset_revision: str) -> Tuple[Dict, int, int, int]:
     """Load checkpoint from disk if it exists."""
     if not CHECKPOINT_FILE.exists():
         return defaultdict(list), 0, 0, 0
@@ -123,6 +105,13 @@ def load_checkpoint() -> Tuple[Dict, int, int, int]:
     try:
         with open(CHECKPOINT_FILE, 'rb') as f:
             checkpoint_data = pickle.load(f)
+        if (
+            checkpoint_data.get('dataset_name') != dataset_name
+            or checkpoint_data.get('dataset_revision') != dataset_revision
+        ):
+            raise RuntimeError(
+                "checkpoint dataset name/revision does not match the requested immutable source"
+            )
         
         print("=" * 70)
         print("CHECKPOINT FOUND - RESUMING")
@@ -155,10 +144,20 @@ def clear_checkpoint():
 
 
 def load_gharchive_from_huggingface(
-    dataset_name: str = "shivank21/gh_archive_june_week1",
+    dataset_name: str = DEFAULT_DATASET_NAME,
+    dataset_revision: str | None = None,
     resume: bool = True
 ) -> BenignDataset:
     """Load GitHub Archive data from Hugging Face dataset with checkpointing."""
+    if load_dataset is None:
+        raise RuntimeError(
+            "the 'datasets' package is required; install repository dependencies before extraction"
+        )
+    revision = str(dataset_revision or "").strip()
+    if len(revision) != 40 or any(ch not in "0123456789abcdef" for ch in revision.casefold()):
+        raise RuntimeError(
+            "dataset_revision must be the exact 40-character Hugging Face commit hash"
+        )
     
     print("=" * 70)
     print("LOADING GITHUB ARCHIVE DATA FROM HUGGING FACE (RESUMABLE)")
@@ -172,7 +171,10 @@ def load_gharchive_from_huggingface(
 
     # Load checkpoint if resuming
     if resume:
-        user_events, batches_to_skip, total_events, namespace_events = load_checkpoint()
+        user_events, batches_to_skip, total_events, namespace_events = load_checkpoint(
+            dataset_name,
+            revision,
+        )
     else:
         user_events = defaultdict(list)
         batches_to_skip = 0
@@ -181,7 +183,12 @@ def load_gharchive_from_huggingface(
 
     print("Loading dataset...")
     try:
-        dataset = load_dataset(dataset_name, split="train", streaming=True)
+        dataset = load_dataset(
+            dataset_name,
+            revision=revision,
+            split="train",
+            streaming=True,
+        )
         print("✓ Dataset loaded (streaming mode)")
         print()
     except Exception as e:
@@ -259,7 +266,12 @@ def load_gharchive_from_huggingface(
         # Save checkpoint periodically
         if batch_num % CHECKPOINT_INTERVAL == 0:
             checkpoint_file = save_checkpoint(
-                user_events, batch_num, total_events, namespace_events
+                user_events,
+                batch_num,
+                total_events,
+                namespace_events,
+                dataset_name,
+                revision,
             )
             print(f"  💾 Checkpoint saved at batch {batch_num}")
             gc.collect()
@@ -270,7 +282,12 @@ def load_gharchive_from_huggingface(
 
     # Final checkpoint
     checkpoint_file = save_checkpoint(
-        user_events, batch_num, total_events, namespace_events
+        user_events,
+        batch_num,
+        total_events,
+        namespace_events,
+        dataset_name,
+        revision,
     )
     
     print()
@@ -303,8 +320,56 @@ def load_gharchive_from_huggingface(
     return BenignDataset(traces)
 
 
+def _percentile(values: list[float], percentile: float) -> float:
+    """Compute a percentile from an already sorted list."""
+    if not values:
+        return 0.0
+    if len(values) == 1:
+        return float(values[0])
+    position = (percentile / 100.0) * (len(values) - 1)
+    lower = int(position)
+    upper = min(lower + 1, len(values) - 1)
+    fraction = position - lower
+    return float(values[lower] * (1.0 - fraction) + values[upper] * fraction)
+
+
+def _distribution_summary(values, *, sample_seed: int) -> Dict:
+    numeric = [float(value) for value in values]
+    if not numeric:
+        return {
+            "statistics": {
+                "count": 0,
+                "mean": 0.0,
+                "median": 0.0,
+                "std": 0.0,
+                "min": 0.0,
+                "max": 0.0,
+                "percentiles": {key: 0.0 for key in ("25", "50", "75", "95", "99")},
+            },
+            "sample_values": [],
+        }
+    rng = random.Random(sample_seed)
+    sample = numeric if len(numeric) <= SAMPLE_SIZE else rng.sample(numeric, SAMPLE_SIZE)
+    ordered = sorted(numeric)
+    return {
+        "statistics": {
+            "count": len(numeric),
+            "mean": statistics.fmean(numeric),
+            "median": statistics.median(ordered),
+            "std": statistics.pstdev(numeric),
+            "min": min(numeric),
+            "max": max(numeric),
+            "percentiles": {
+                str(value): _percentile(ordered, value)
+                for value in (25, 50, 75, 95, 99)
+            },
+        },
+        "sample_values": sample,
+    }
+
+
 def extract_features(dataset: BenignDataset) -> Dict:
-    """Extract behavioral features - NO SMOOTHING, RAW DISTRIBUTIONS ONLY."""
+    """Extract the stable summary/sample schema consumed by trace generators."""
     print("=" * 70)
     print("EXTRACTING FEATURES (RAW EMPIRICAL DISTRIBUTIONS)")
     print("=" * 70)
@@ -350,33 +415,25 @@ def extract_features(dataset: BenignDataset) -> Dict:
 
     return {
         "metadata": {
-            "description": "Empirical behavioral features from GitHub Archive - RAW DISTRIBUTIONS (NO SMOOTHING)",
+            "description": "Empirical behavioral features from GitHub Archive",
             "data_source": "GitHub Archive June 1-7, 2025 (via Hugging Face)",
             "routing_namespace": list(ROUTING_NAMESPACE),
             "num_users": len(dataset),
             "extraction_date": datetime.now().isoformat(),
             "collaborator_indistinguishability": "Features aggregated across users",
             "max_events_per_user": MAX_EVENTS_PER_USER,
-            "note": "Distributions frozen exactly as observed - no fitting, no smoothing"
+            "sample_size": SAMPLE_SIZE,
+            "sample_seed": SAMPLE_SEED,
+            "note": "Exact summary statistics plus deterministic bounded samples; no smoothing"
         },
-        
-        # RAW timing deltas (ALL values, not just 1000 samples)
-        "ft_intra_user_timing": list(timing),
-        
-        # RAW session lengths (ALL values)
-        "fsession_length": list(session),
-        
-        # RAW transition matrix (exact empirical counts)
-        "faccess_transition_matrix": transition,
-        
-        # RAW event type frequencies (exact empirical probabilities)
-        "f_event_type_frequency": frequency,
-        
-        # RAW artifact revisit data (ALL values)
+        "ft_intra_user_timing": _distribution_summary(timing, sample_seed=SAMPLE_SEED),
+        "fsession_length": _distribution_summary(session, sample_seed=SAMPLE_SEED + 1),
+        "faccess_transition_matrix": {"matrix": transition},
+        "f_event_type_frequency": {"frequencies": frequency},
         "f_artifact_revisit": {
-            "revisit_rate": list(revisit[0]),
-            "unique_artifacts": list(revisit[1]),
-            "max_revisits": list(revisit[2])
+            "revisit_rate": _distribution_summary(revisit[0], sample_seed=SAMPLE_SEED + 2),
+            "unique_artifacts": _distribution_summary(revisit[1], sample_seed=SAMPLE_SEED + 3),
+            "max_revisits": _distribution_summary(revisit[2], sample_seed=SAMPLE_SEED + 4),
         }
     }
 
@@ -386,16 +443,27 @@ def main(resume: bool = True):
     print()
     print("=" * 70)
     print("BEHAVIORAL FEATURE EXTRACTION (HF + CHECKPOINTS)")
-    print("NO SMOOTHING - RAW EMPIRICAL DISTRIBUTIONS ONLY")
+    print("NO SMOOTHING - EXACT SUMMARIES + DETERMINISTIC BOUNDED SAMPLES")
     print("=" * 70)
     print()
 
     try:
         # Load data from Hugging Face (with checkpointing)
-        dataset = load_gharchive_from_huggingface(resume=resume)
+        dataset_revision = os.getenv("DEPLOYSTEGA_HF_DATASET_REVISION", "")
+        dataset = load_gharchive_from_huggingface(
+            dataset_name=DEFAULT_DATASET_NAME,
+            dataset_revision=dataset_revision,
+            resume=resume,
+        )
         
         # Extract features (NO SMOOTHING)
         behavioral_priors = extract_features(dataset)
+        behavioral_priors["metadata"].update(
+            {
+                "dataset_name": DEFAULT_DATASET_NAME,
+                "dataset_revision": dataset_revision,
+            }
+        )
 
         # Save results
         output_file = Path(OUTPUT_JSON_PATH)
@@ -411,14 +479,13 @@ def main(resume: bool = True):
         print("=" * 70)
         print(f"✓ Saved: {output_file}")
         print(f"  Users: {behavioral_priors['metadata']['num_users']:,}")
-        print(f"  Timing deltas: {len(behavioral_priors['ft_intra_user_timing']):,}")
-        print(f"  Session lengths: {len(behavioral_priors['fsession_length']):,}")
+        print(f"  Timing deltas: {behavioral_priors['ft_intra_user_timing']['statistics']['count']:,}")
+        print(f"  Session lengths: {behavioral_priors['fsession_length']['statistics']['count']:,}")
         print()
-        print("RAW DISTRIBUTIONS SAVED:")
-        print("  ✓ NO statistics computed")
-        print("  ✓ NO smoothing applied")
-        print("  ✓ NO fitting performed")
-        print("  ✓ Exact empirical observations preserved")
+        print("REPRODUCIBLE PRIORS SAVED:")
+        print("  ✓ Exact summary statistics")
+        print("  ✓ Deterministic bounded samples")
+        print("  ✓ No smoothing")
         print("=" * 70)
         print()
         

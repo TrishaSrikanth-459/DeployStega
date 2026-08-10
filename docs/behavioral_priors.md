@@ -11,6 +11,7 @@
 ## Run
 
 ```bash
+export DEPLOYSTEGA_HF_DATASET_REVISION='replace-with-exact-40-character-dataset-commit'
 python behavioral_priors.py
 ```
 
@@ -21,3 +22,8 @@ The script writes the output path configured by `config.py` as `OUTPUT_JSON_PATH
 - This extraction can be long-running for large GitHub Archive samples.
 - Keep generated checkpoints and local scratch files out of version control.
 - The committed `behavioral_priors.json` is the canonical priors artifact used by the current repository scripts.
+- The artifact contains summary statistics and bounded `sample_values` arrays;
+  it is not a lossless release of every raw timing or session-length value.
+- The extractor refuses a moving dataset revision and writes the exact dataset
+  name/revision into artifact metadata. Record the extraction commit and output
+  SHA-256 in the research-run manifest as well.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate behavior-only generated traces against real benign traces.
+"""Diagnose behavior-only models against held-out real benign traces.
 
 This is a lightweight, dependency-free diagnostic for the paper's generator-gap
 question. It learns simple Markov/timing/revisit priors from benign traces,
@@ -7,8 +7,11 @@ generates synthetic behavior-only traces without semantic payloads, and measures
 whether a transparent centroid detector can distinguish generated traces from
 held-out real benign traces using behavioral/routing features.
 
-The result is intentionally labeled a diagnostic: it does not use the LLM semantic
-encoder and it should not be substituted for the full payload-overlay evaluation.
+Empirical-path replay and template bootstrap are controls, not independent
+generators. Their outputs stay grouped with the source trace so a source path
+cannot appear across training and test. Only the independent Markov mode tests
+an independently sampled generator, and it learns priors from the fit
+partition only.
 """
 
 from __future__ import annotations
@@ -192,13 +195,12 @@ def generate_trace(priors: dict, rng: random.Random, idx: int) -> Trace:
     return events
 
 
-def generate_template_bootstrap_trace(templates: list[Trace], rng: random.Random, idx: int) -> Trace:
+def generate_template_bootstrap_trace(source: Trace, rng: random.Random, idx: int) -> Trace:
     """Bootstrap a whole benign behavioral template with small timestamp jitter.
 
     This models the structural-parity evaluation path: behavior is sampled as a
     coherent trace rather than event-by-event from independent marginals.
     """
-    source = rng.choice(templates)
     if not source:
         return []
     base = float(source[0].get("timestamp") or 0.0)
@@ -221,22 +223,22 @@ def generate_template_bootstrap_trace(templates: list[Trace], rng: random.Random
     return out
 
 
-def generate_coherent_markov_trace(
-    templates: list[Trace],
+def generate_empirical_path_replay_control(
+    source: Trace,
     artifact_pools: dict[str, list[str]],
     rng: random.Random,
     idx: int,
 ) -> Trace:
-    """Generate behavior from a coherent empirical path, not iid marginals.
+    """Replay a source path while changing artifact identities.
 
     The older independent sampler matched individual priors but broke the
     correlations that GitHub traces visibly have: long repository-view runs,
     slow per-trace timing rhythms, and artifact revisit structure. This sampler
     keeps the state/delta path from a randomly selected benign trace, then
-    resamples artifact identities within artifact class. It remains behavior-only
-    generation, but it no longer creates impossible marginal recombinations.
+    resamples artifact identities within artifact class. This is deliberately
+    a replay control, not evidence that an independent generator matches real
+    traces.
     """
-    source = rng.choice(templates)
     if not source:
         return []
 
@@ -269,7 +271,7 @@ def generate_coherent_markov_trace(
             ts = last_ts + rng.randint(1, 30)
         row["timestamp"] = ts
         row["epoch"] = event_idx
-        row["role"] = "generated_coherent_markov"
+        row["role"] = "empirical_path_replay_control"
         row["semantic_text"] = ""
         row.pop("payload_chunk_index", None)
         row.pop("payload_bits", None)
@@ -372,6 +374,65 @@ def auc(labels: list[int], scores: list[float]) -> float:
     return (rank_sum - n_pos * (n_pos + 1) / 2.0) / (n_pos * n_neg) if n_pos and n_neg else float("nan")
 
 
+def source_group_auc_inference(
+    rows: list[dict[str, Any]],
+    scores: list[float],
+    *,
+    seed: int,
+    iterations: int = 2000,
+) -> dict[str, Any]:
+    by_source: dict[str, list[int]] = defaultdict(list)
+    for index, row in enumerate(rows):
+        by_source[str(row["source_trace_id"])].append(index)
+    source_ids = sorted(by_source)
+    labels = [int(row["label"]) for row in rows]
+    rng = random.Random(seed)
+    bootstrap_values: list[float] = []
+    for _ in range(iterations):
+        sampled = [rng.choice(source_ids) for _ in source_ids]
+        indices = [index for source_id in sampled for index in by_source[source_id]]
+        value = auc([labels[index] for index in indices], [scores[index] for index in indices])
+        if math.isfinite(value):
+            bootstrap_values.append(value)
+    if not bootstrap_values:
+        raise RuntimeError("no valid source-group bootstrap samples")
+    bootstrap_values.sort()
+
+    observed = auc(labels, scores)
+    observed_extreme = abs(observed - 0.5)
+    extreme_count = 0
+    valid_permutations = 0
+    for _ in range(iterations):
+        permuted = labels[:]
+        for indices in by_source.values():
+            if rng.random() < 0.5:
+                values = [permuted[index] for index in indices]
+                if len(values) == 2:
+                    values.reverse()
+                else:
+                    rng.shuffle(values)
+                for index, value in zip(indices, values):
+                    permuted[index] = value
+        value = auc(permuted, scores)
+        if not math.isfinite(value):
+            continue
+        valid_permutations += 1
+        if abs(value - 0.5) >= observed_extreme - 1e-12:
+            extreme_count += 1
+    return {
+        "grouping": "source_trace_id",
+        "auc_ci_low": quantile(bootstrap_values, 0.025),
+        "auc_ci_high": quantile(bootstrap_values, 0.975),
+        "bootstrap_valid": len(bootstrap_values),
+        "permutation_p_value": (
+            (extreme_count + 1) / (valid_permutations + 1)
+            if valid_permutations
+            else None
+        ),
+        "permutation_valid": valid_permutations,
+    }
+
+
 def threshold_at_fpr(labels: list[int], scores: list[float], target_fpr: float) -> float:
     neg_scores = sorted([s for y, s in zip(labels, scores) if y == 0], reverse=True)
     if not neg_scores:
@@ -432,9 +493,16 @@ def main() -> int:
     parser.add_argument("--target-fpr", type=float, default=0.05)
     parser.add_argument(
         "--mode",
-        choices=("independent_markov", "coherent_markov", "template_bootstrap"),
+        choices=(
+            "independent_markov",
+            "empirical_path_replay_control",
+            "template_bootstrap_control",
+        ),
         default="independent_markov",
-        help="independent_markov tests the simple iid sampler; coherent_markov keeps empirical state/timing paths; template_bootstrap tests structural parity.",
+        help=(
+            "independent_markov tests a fit-only learned sampler; replay/bootstrap "
+            "modes are source-grouped controls and cannot support a generator claim."
+        ),
     )
     args = parser.parse_args()
 
@@ -442,75 +510,138 @@ def main() -> int:
     benign = load_traces(args.benign_dir)
     if len(benign) < 10:
         raise RuntimeError("need at least 10 benign traces")
-    priors = learn_priors(benign)
+
+    trace_ids = sorted(benign)
+    rng.shuffle(trace_ids)
+    train_cut = max(1, int(0.60 * len(trace_ids)))
+    val_cut = max(train_cut + 1, int(0.80 * len(trace_ids)))
+    if val_cut >= len(trace_ids):
+        val_cut = len(trace_ids) - 1
+    partition_ids = {
+        "fit": trace_ids[:train_cut],
+        "validation": trace_ids[train_cut:val_cut],
+        "test": trace_ids[val_cut:],
+    }
+    if any(not ids for ids in partition_ids.values()):
+        raise RuntimeError("need non-empty fit, validation, and test source partitions")
+
+    fit_benign = {trace_id: benign[trace_id] for trace_id in partition_ids["fit"]}
+    priors = learn_priors(fit_benign)
+    generated_by_source: dict[str, Trace] = {}
     if args.mode == "independent_markov":
-        generated = {f"generated_{i:06d}": generate_trace(priors, rng, i) for i in range(len(benign))}
+        for index, trace_id in enumerate(trace_ids):
+            generated_by_source[trace_id] = generate_trace(priors, rng, index)
         diagnostic_scope = (
-            "behavior-only independent Markov/timing/revisit sampler learned from public benign traces; "
-            "no semantic encoder or receiver behavior"
+            "behavior-only independent Markov/timing/revisit sampler learned from fit traces only; "
+            "source IDs are split before evaluation; no semantic encoder or receiver behavior"
         )
-    elif args.mode == "coherent_markov":
-        benign_templates = list(benign.values())
-        pools = artifact_pool_by_class(benign)
-        generated = {
-            f"coherent_{i:06d}": generate_coherent_markov_trace(benign_templates, pools, rng, i)
-            for i in range(len(benign))
-        }
+        claim_status = "independent_generator_diagnostic"
+    elif args.mode == "empirical_path_replay_control":
+        for partition_name, ids in partition_ids.items():
+            partition_traces = {trace_id: benign[trace_id] for trace_id in ids}
+            pools = artifact_pool_by_class(partition_traces)
+            for index, trace_id in enumerate(ids):
+                generated_by_source[trace_id] = generate_empirical_path_replay_control(
+                    benign[trace_id],
+                    pools,
+                    rng,
+                    index,
+                )
         diagnostic_scope = (
-            "behavior-only coherent Markov sampler preserving empirical state/timing paths while "
-            "resampling artifact identities within class; no semantic encoder or receiver behavior"
+            "source-grouped empirical state/timing path replay with resampled artifact identities; "
+            "control only, not an independent behavioral generator"
         )
+        claim_status = "control_only_not_generator_evidence"
     else:
-        benign_templates = list(benign.values())
-        generated = {
-            f"bootstrap_{i:06d}": generate_template_bootstrap_trace(benign_templates, rng, i)
-            for i in range(len(benign))
-        }
+        for index, trace_id in enumerate(trace_ids):
+            generated_by_source[trace_id] = generate_template_bootstrap_trace(
+                benign[trace_id],
+                rng,
+                index,
+            )
         diagnostic_scope = (
-            "behavior-only whole-trace template bootstrap matching the structural-parity evaluation path; "
-            "no semantic encoder or receiver behavior"
+            "source-grouped whole-trace template bootstrap; control only, not an independent "
+            "behavioral generator"
         )
+        claim_status = "control_only_not_generator_evidence"
 
-    all_traces = list(benign.values()) + list(generated.values())
-    transition_names = top_transition_feature_names(all_traces)
-    rows = []
-    for trace_id, trace in benign.items():
-        rows.append({"trace_id": trace_id, "label": 0, "features": extract_features(trace, transition_names)})
-    for trace_id, trace in generated.items():
-        rows.append({"trace_id": trace_id, "label": 1, "features": extract_features(trace, transition_names)})
-    rng.shuffle(rows)
+    transition_training_traces = [benign[trace_id] for trace_id in partition_ids["fit"]] + [
+        generated_by_source[trace_id] for trace_id in partition_ids["fit"]
+    ]
+    transition_names = top_transition_feature_names(transition_training_traces)
+    rows_by_partition: dict[str, list[dict[str, Any]]] = {}
+    for partition_name, ids in partition_ids.items():
+        rows: list[dict[str, Any]] = []
+        for trace_id in ids:
+            rows.append(
+                {
+                    "trace_id": trace_id,
+                    "source_trace_id": trace_id,
+                    "label": 0,
+                    "features": extract_features(benign[trace_id], transition_names),
+                }
+            )
+            rows.append(
+                {
+                    "trace_id": f"generated:{trace_id}",
+                    "source_trace_id": trace_id,
+                    "label": 1,
+                    "features": extract_features(generated_by_source[trace_id], transition_names),
+                }
+            )
+        rng.shuffle(rows)
+        rows_by_partition[partition_name] = rows
 
-    feature_names = sorted(rows[0]["features"].keys())
-    train_cut = int(0.60 * len(rows))
-    val_cut = int(0.80 * len(rows))
-    train, val, test = rows[:train_cut], rows[train_cut:val_cut], rows[val_cut:]
+    train = rows_by_partition["fit"]
+    val = rows_by_partition["validation"]
+    test = rows_by_partition["test"]
+    all_rows = train + val + test
+    feature_names = sorted(train[0]["features"].keys())
     model = fit_centroid(vectorize([r["features"] for r in train], feature_names), [r["label"] for r in train])
     val_scores = score_centroid(model, vectorize([r["features"] for r in val], feature_names))
     test_scores = score_centroid(model, vectorize([r["features"] for r in test], feature_names))
     val_labels = [r["label"] for r in val]
     test_labels = [r["label"] for r in test]
     threshold = threshold_at_fpr(val_labels, val_scores, args.target_fpr)
+    validation_inference = source_group_auc_inference(
+        val,
+        val_scores,
+        seed=args.seed + 101,
+    )
+    test_inference = source_group_auc_inference(
+        test,
+        test_scores,
+        seed=args.seed + 202,
+    )
     report = {
         "status": "complete",
         "mode": args.mode,
+        "claim_status": claim_status,
         "diagnostic_scope": diagnostic_scope,
         "num_real_benign": len(benign),
-        "num_generated": len(generated),
+        "num_generated": len(generated_by_source),
+        "source_group_split": {
+            name: sorted(ids) for name, ids in partition_ids.items()
+        },
+        "source_overlap_across_partitions": False,
+        "feature_selection_partition": "fit_only",
         "classifier": "dependency-free z-scored nearest-centroid detector",
         "target_fpr": args.target_fpr,
         "validation_auc": auc(val_labels, val_scores),
         "test_auc": auc(test_labels, test_scores),
+        "validation_auc_inference": validation_inference,
+        "test_auc_inference": test_inference,
         "validation_threshold": threshold,
         "validation_rates": rates(val_labels, val_scores, threshold),
         "test_rates": rates(test_labels, test_scores, threshold),
         "feature_count": len(feature_names),
         "feature_names": feature_names,
-        "top_feature_diagnostics": feature_diagnostics(rows, feature_names)[:30],
+        "top_feature_diagnostics": feature_diagnostics(all_rows, feature_names)[:30],
     }
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "results.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     with (args.out_dir / "generated_preview.jsonl").open("w", encoding="utf-8") as handle:
-        for idx, trace in list(generated.items())[:5]:
+        for idx, trace in list(generated_by_source.items())[:5]:
             handle.write(json.dumps({"trace_id": idx, "events": trace[:5]}, sort_keys=True) + "\n")
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0

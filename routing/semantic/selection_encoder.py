@@ -1,91 +1,295 @@
-"""
-Selection-based payload encoding for DeployStega.
+"""Receiver-reconstructible selection steganography protocol.
 
-No LLM. Instead, maintain a shared pool of real benign GitHub bodies. Map the
-secret bits directly to an index into that pool, and emit the body at that index
-as the edit event. The body IS the encoding — nothing is generated.
+This module contains the canonical DeployStega selection protocol.  Version 1
+of the research code decoded with encoder-private metadata (the replaced body,
+nonce, plaintext length, and per-chunk records).  That was an encoder
+self-check, not an operational receiver.  Protocol version 2 deliberately
+separates the two roles:
 
-Contrast with token-bin (LLM) encoding
----------------------------------------
-Token-bin encoding asks an LLM to write a GitHub PR/issue body that contains
-specific "carrier" words from pre-defined bins. Which word is chosen from each
-bin encodes the secret bits; the LLM writes the surrounding prose. This produces
-text with LLM-typical perplexity (~2× benign GPT-2 perplexity), which a semantic
-adversary can detect even after all evaluation confounds are removed (residual
-AUC ≈ 0.93 in v5).
+* both parties share a channel key and an immutable codebook manifest;
+* both parties observe the same public slot schedule;
+* candidate sets and nonces are derived from that shared/public state;
+* message length and integrity are carried inside an authenticated frame; and
+* the decoder accepts only observed bodies, public slot contexts, session
+  identifiers, the shared key, and the frozen codebooks.
 
-Selection encoding replaces generation with lookup:
-  - No LLM call, no Azure dependency.
-  - Every payload body is a real benign GitHub text drawn from the same corpus
-    as the benign eval class.
-  - Per-event perplexity, embedding, and length distributions are identical
-    by construction → semantic adversary is at chance (AUC ≈ 0.54, p = 0.69).
-
-How it works
-------------
-Setup (shared between sender and receiver):
-  1. Load all semantic_text values from benign-trace JSONL files.
-  2. Sort by sha256(key + body) — deterministic and key-dependent order.
-  3. Truncate to the largest power of 2 (e.g. 512 PullRequest bodies → 9 bits
-     per selection; 128 Issue bodies → 7 bits per selection).
-  This sorted list is the codebook.
-
-Encode message M:
-  1. UTF-8 encode M → raw bytes.
-  2. XOR-scramble with a session nonce so common bytes don't cluster at low
-     codebook indices (uniform distribution across the pool).
-  3. Slice the resulting bit-stream into k-bit chunks.
-  4. For each chunk value v (0 ≤ v < 2^k): emit codebook[v] as the event's
-     semantic_text. Emit the body TWICE on the same artifact identifier so the
-     per-identifier structure matches the benign eval (same body shown twice,
-     ppl_std ≈ 0), which avoids the within-chunk-variance confound.
-
-Decode:
-  1. For each received body: look up its index in the codebook by exact match.
-  2. Reconstruct the bit-stream from those indices.
-  3. Reverse the XOR-stream to recover M.
-
-Capacity (from local benign eval pool):
-  PullRequest: 512 bodies → 9 bits/event →  8 events for 8-byte message
-  Issue:       128 bodies → 7 bits/event → 10 events for 8-byte message
-
-The codebook is shared by encoder and decoder via a pool file (JSONL with
-'semantic_text' + 'artifact_class' fields, same format as benign eval traces).
-A keyed permutation (sha256(key + body)) means the same pool file can serve
-independent channels with different secret keys without exposing the mapping.
+The implementation uses only standard-library cryptographic building blocks
+(HMAC-SHA256 and an HMAC-derived stream) for the framing layer.  It does not
+claim that this construction has a formal cryptographic proof.  The research
+must describe it as an implemented, authenticated protocol and evaluate it as
+such.
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import math
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import linear_kernel
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Codebook
-# ──────────────────────────────────────────────────────────────────────────────
+PROTOCOL_NAME = "deploystega-selection"
+PROTOCOL_VERSION = 2
+FRAME_MAGIC = b"DPS2"
+FRAME_HEADER_BYTES = len(FRAME_MAGIC) + 1 + 4
+FRAME_TAG_BYTES = 16
+DEFAULT_HARD_NEGATIVE_CANDIDATES = 256
+
+TEXT_KEYS = ("semantic_text", "text", "body", "message", "content")
+PUBLIC_CONTEXT_KEYS = (
+    "public_context",
+    "artifact_title",
+    "repository_description",
+    "repository_name",
+    "url",
+)
+
+
+class SelectionProtocolError(ValueError):
+    """Raised when protocol inputs are incomplete or inconsistent."""
+
+
+class SelectionCapacityError(SelectionProtocolError):
+    """Raised when the public slot schedule cannot carry the framed payload."""
+
+
+class SelectionDecodeError(SelectionProtocolError):
+    """Raised when observed bodies do not decode to an authentic frame."""
+
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _normalise_text(value: str) -> str:
+    return " ".join(value.replace("\x00", "").split())
+
+
+def _event_identifier(event: Mapping[str, Any]) -> str:
+    value = event.get("identifier") or event.get("artifact_ids") or event.get("artifact_id")
+    if value not in (None, "", []):
+        return _canonical_json(value)
+    url = str(event.get("url") or "").strip()
+    if url:
+        return url
+    raise SelectionProtocolError("slot event has no receiver-visible artifact identifier or URL")
+
+
+def _public_anchor(event: Mapping[str, Any]) -> Tuple[str, str]:
+    """Return a receiver-visible retrieval anchor and its provenance.
+
+    Payload-bearing text fields are intentionally excluded.  A descriptive
+    public context is preferred; URL/identifier fallback remains operational
+    but should be reported separately because it provides weaker semantic
+    matching.
+    """
+
+    for key in PUBLIC_CONTEXT_KEYS:
+        value = event.get(key)
+        if value is not None and str(value).strip():
+            return _normalise_text(str(value))[:4000], key
+    return _event_identifier(event), "identifier"
+
+
+def event_text(event: Mapping[str, Any]) -> str:
+    for key in TEXT_KEYS:
+        value = event.get(key)
+        if value is not None and str(value).strip():
+            return str(value).replace("\x00", "").strip()
+    return ""
+
+
+def set_event_text(event: Dict[str, Any], text: str) -> None:
+    """Set the canonical text and update only aliases already present."""
+
+    event["semantic_text"] = text
+    for key in TEXT_KEYS[1:]:
+        if key in event:
+            event[key] = text
+
+
+def observation_matches_context(
+    event: Mapping[str, Any],
+    context: "PublicSlotContext",
+) -> bool:
+    """Check that a receiver observation refers to the scheduled artifact.
+
+    A receiver normally observes a ``view`` while the scheduled sender action
+    is an ``edit``, so action types are deliberately not compared here.
+    """
+
+    artifact_class = str(event.get("artifact_class") or event.get("artifactClass") or "")
+    if artifact_class != context.artifact_class:
+        return False
+    try:
+        return _event_identifier(event) == context.artifact_id
+    except SelectionProtocolError:
+        return False
+
+
+@dataclass(frozen=True)
+class PublicSlotContext:
+    """Receiver-visible state used to reconstruct one candidate set."""
+
+    sequence: int
+    artifact_class: str
+    action_type: str
+    artifact_id: str
+    public_anchor: str
+    anchor_source: str
+    revision: str = ""
+
+    def __post_init__(self) -> None:
+        if self.sequence < 0:
+            raise SelectionProtocolError("slot sequence must be non-negative")
+        if not self.artifact_class:
+            raise SelectionProtocolError("slot artifact_class is required")
+        if self.action_type.lower() != "edit":
+            raise SelectionProtocolError("payload slots must be receiver-visible edit events")
+        if not self.artifact_id:
+            raise SelectionProtocolError("slot artifact_id is required")
+        if not self.public_anchor:
+            raise SelectionProtocolError("slot public_anchor is required")
+
+    @classmethod
+    def from_event(cls, event: Mapping[str, Any], *, sequence: int) -> "PublicSlotContext":
+        artifact_class = str(event.get("artifact_class") or event.get("artifactClass") or "").strip()
+        action_type = str(event.get("action_type") or event.get("action") or "").strip().lower()
+        anchor, source = _public_anchor(event)
+        revision = str(
+            event.get("revision")
+            or event.get("revision_id")
+            or event.get("updated_at")
+            or ""
+        ).strip()
+        return cls(
+            sequence=sequence,
+            artifact_class=artifact_class,
+            action_type=action_type,
+            artifact_id=_event_identifier(event),
+            public_anchor=anchor,
+            anchor_source=source,
+            revision=revision,
+        )
+
+    def binding(self) -> bytes:
+        return _canonical_json(
+            {
+                "sequence": self.sequence,
+                "artifact_class": self.artifact_class,
+                "action_type": self.action_type,
+                "artifact_id": self.artifact_id,
+                "public_anchor": self.public_anchor,
+                "anchor_source": self.anchor_source,
+                "revision": self.revision,
+            }
+        ).encode("utf-8")
+
+    def to_dict(self) -> Dict[str, Any]:
+        return json.loads(self.binding().decode("utf-8"))
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "PublicSlotContext":
+        return cls(
+            sequence=int(value["sequence"]),
+            artifact_class=str(value["artifact_class"]),
+            action_type=str(value["action_type"]),
+            artifact_id=str(value["artifact_id"]),
+            public_anchor=str(value["public_anchor"]),
+            anchor_source=str(value["anchor_source"]),
+            revision=str(value.get("revision") or ""),
+        )
+
+
+@dataclass(frozen=True)
+class SelectionSession:
+    """Public identifiers that bind one message to one channel schedule."""
+
+    channel_id: str
+    message_id: str
+    codebook_id: str
+    retrieval_mode: str = "hard-negative"
+    candidate_count: int = DEFAULT_HARD_NEGATIVE_CANDIDATES
+    protocol_version: int = PROTOCOL_VERSION
+
+    def __post_init__(self) -> None:
+        if not self.channel_id or not self.message_id or not self.codebook_id:
+            raise SelectionProtocolError("channel_id, message_id, and codebook_id are required")
+        if self.protocol_version != PROTOCOL_VERSION:
+            raise SelectionProtocolError(
+                f"unsupported protocol version {self.protocol_version}; expected {PROTOCOL_VERSION}"
+            )
+        if self.retrieval_mode not in {"hard-negative", "global"}:
+            raise SelectionProtocolError("retrieval_mode must be 'hard-negative' or 'global'")
+        if self.retrieval_mode == "hard-negative":
+            if self.candidate_count < 2 or self.candidate_count & (self.candidate_count - 1):
+                raise SelectionProtocolError("candidate_count must be a power of two >= 2")
+
+    def binding(self) -> bytes:
+        return _canonical_json(
+            {
+                "protocol": PROTOCOL_NAME,
+                "protocol_version": self.protocol_version,
+                "channel_id": self.channel_id,
+                "message_id": self.message_id,
+                "codebook_id": self.codebook_id,
+                "retrieval_mode": self.retrieval_mode,
+                "candidate_count": self.candidate_count,
+            }
+        ).encode("utf-8")
+
+    def to_dict(self) -> Dict[str, Any]:
+        return json.loads(self.binding().decode("utf-8"))
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "SelectionSession":
+        return cls(
+            channel_id=str(value["channel_id"]),
+            message_id=str(value["message_id"]),
+            codebook_id=str(value["codebook_id"]),
+            retrieval_mode=str(value.get("retrieval_mode") or "hard-negative"),
+            candidate_count=int(value.get("candidate_count") or DEFAULT_HARD_NEGATIVE_CANDIDATES),
+            protocol_version=int(value.get("protocol_version") or PROTOCOL_VERSION),
+        )
+
 
 @dataclass
 class SelectionCodebook:
-    """Deterministically ordered pool of real benign bodies for one artifact_class.
-
-    The ordering is keyed: sha256(key + body) so different channel keys produce
-    independent index assignments over the same underlying body pool.
-    """
+    """Immutable, deterministic pool of unique real bodies for one artifact class."""
 
     artifact_class: str
-    bodies: Tuple[str, ...]       # ordered, length = 2^k for some k
-    bits_per_selection: int       # floor(log2(len(bodies)))
-    key: str = ""                 # used only to document which key produced this ordering
+    bodies: Tuple[str, ...]
+    bits_per_selection: int
+    source_digest: str = ""
+    _lookup: Dict[str, int] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if len(self.bodies) < 2 or len(self.bodies) & (len(self.bodies) - 1):
+            raise SelectionProtocolError("codebook size must be a power of two >= 2")
+        if len(set(self.bodies)) != len(self.bodies):
+            raise SelectionProtocolError("codebook bodies must be unique")
+        expected_bits = int(math.log2(len(self.bodies)))
+        if self.bits_per_selection != expected_bits:
+            raise SelectionProtocolError("bits_per_selection does not match codebook size")
+        self._lookup = {body: index for index, body in enumerate(self.bodies)}
 
     @property
     def size(self) -> int:
         return len(self.bodies)
+
+    @property
+    def manifest_id(self) -> str:
+        digest = hashlib.sha256()
+        digest.update(self.artifact_class.encode("utf-8"))
+        for body in self.bodies:
+            digest.update(hashlib.sha256(body.encode("utf-8")).digest())
+        return digest.hexdigest()
 
     def body_at(self, index: int) -> str:
         return self.bodies[index]
@@ -93,367 +297,484 @@ class SelectionCodebook:
     def index_of(self, body: str) -> Optional[int]:
         return self._lookup.get(body)
 
-    def __post_init__(self):
-        # Build O(1) lookup; bodies MUST be unique (enforced in build_codebook)
-        self._lookup: Dict[str, int] = {b: i for i, b in enumerate(self.bodies)}
-
     @classmethod
     def build(
         cls,
-        bodies: List[str],
+        bodies: Sequence[str],
         artifact_class: str,
-        key: str = "",
+        *,
         min_pool_size: int = 16,
+        source_digest: str = "",
     ) -> "SelectionCodebook":
-        """Build a codebook from a raw list of bodies.
-
-        The pool is truncated to the largest power of 2 ≤ len(bodies) so that
-        every index maps to exactly k bits with no partial last chunk.
-        """
-        if len(bodies) < min_pool_size:
-            raise ValueError(
-                f"Pool too small for artifact_class={artifact_class!r}: "
-                f"{len(bodies)} bodies, need ≥{min_pool_size}"
+        unique = sorted(
+            {_normalise_text(body) for body in bodies if _normalise_text(body)},
+            key=lambda body: hashlib.sha256(body.encode("utf-8")).digest(),
+        )
+        if len(unique) < min_pool_size:
+            raise SelectionProtocolError(
+                f"pool too small for {artifact_class!r}: {len(unique)} unique bodies; "
+                f"need at least {min_pool_size}"
             )
-
-        # Dedup while preserving relative diversity
-        seen: set = set()
-        unique: List[str] = []
-        for b in bodies:
-            if b not in seen:
-                seen.add(b)
-                unique.append(b)
-
-        # Keyed sort: sha256(key + body) → deterministic but key-dependent order
-        key_bytes = key.encode() if key else b""
-        ordered = sorted(unique, key=lambda b: hashlib.sha256(key_bytes + b.encode()).digest())
-
-        # Truncate to largest power of 2
-        k = int(math.log2(len(ordered)))
-        pool_size = 1 << k  # 2^k
-        ordered = ordered[:pool_size]
-
+        bits = int(math.log2(len(unique)))
+        selected = tuple(unique[: 1 << bits])
         return cls(
             artifact_class=artifact_class,
-            bodies=tuple(ordered),
-            bits_per_selection=k,
-            key=key,
+            bodies=selected,
+            bits_per_selection=bits,
+            source_digest=source_digest,
         )
 
 
+def codebook_manifest_id(codebooks: Mapping[str, SelectionCodebook]) -> str:
+    if not codebooks:
+        raise SelectionProtocolError("at least one codebook is required")
+    digest = hashlib.sha256()
+    for artifact_class, codebook in sorted(codebooks.items()):
+        digest.update(artifact_class.encode("utf-8"))
+        digest.update(codebook.manifest_id.encode("ascii"))
+    return digest.hexdigest()
+
+
+def _digest_files(paths: Iterable[Path], *, root: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(paths):
+        digest.update(path.relative_to(root).as_posix().encode("utf-8"))
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(block)
+    return digest.hexdigest()
+
+
 def load_codebooks_from_traces(
-    traces_dir: str,
-    key: str = "",
+    traces_dir: str | Path,
+    *,
     artifact_classes: Tuple[str, ...] = ("PullRequest", "Issue"),
     min_chars: int = 80,
     max_chars: int = 4000,
     max_bodies_per_class: int = 8192,
+    min_pool_size: int = 16,
 ) -> Dict[str, SelectionCodebook]:
-    """Build one codebook per artifact_class from benign-trace JSONL files.
+    """Build codebooks from a codebook-only split.
 
-    The traces_dir should be a directory of files where each JSONL line is a
-    single event with fields 'semantic_text' and 'artifact_class'.
+    Callers must pass the dedicated codebook/train directory produced by the
+    research split builder.  Evaluation directories are rejected by name as a
+    guardrail; the provenance validator performs the authoritative hash check.
     """
-    raw: Dict[str, List[str]] = {cls: [] for cls in artifact_classes}
 
-    for fpath in sorted(Path(traces_dir).glob("**/*.jsonl")):
-        try:
-            with fpath.open(encoding="utf-8", errors="ignore") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        obj = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    cls = obj.get("artifact_class") or obj.get("artifactClass", "")
-                    if cls not in raw:
-                        continue
-                    text = obj.get("semantic_text") or obj.get("text") or obj.get("body", "")
-                    if not isinstance(text, str):
-                        continue
-                    text = text.replace("\x00", "").strip()
-                    if min_chars <= len(text) <= max_chars:
-                        raw[cls].append(text)
-        except Exception:
-            continue
+    root = Path(traces_dir).resolve()
+    lowered_parts = {part.lower() for part in root.parts}
+    forbidden = {"eval", "evaluation", "test", "benign_eval", "covert_eval"}
+    if lowered_parts & forbidden:
+        raise SelectionProtocolError(
+            f"refusing to build a codebook from an evaluation/test directory: {root}"
+        )
+
+    paths = sorted(root.glob("**/*.jsonl"))
+    if not paths:
+        raise SelectionProtocolError(f"no JSONL files found under codebook directory {root}")
+    source_digest = _digest_files(paths, root=root)
+    raw: Dict[str, List[str]] = {artifact_class: [] for artifact_class in artifact_classes}
+
+    for path in paths:
+        with path.open(encoding="utf-8", errors="strict") as handle:
+            for line_number, line in enumerate(handle, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise SelectionProtocolError(f"invalid JSON in {path}:{line_number}: {exc}") from exc
+                if not isinstance(event, dict):
+                    raise SelectionProtocolError(f"expected object in {path}:{line_number}")
+                artifact_class = str(
+                    event.get("artifact_class") or event.get("artifactClass") or ""
+                )
+                if artifact_class not in raw:
+                    continue
+                text = _normalise_text(event_text(event))
+                if min_chars <= len(text) <= max_chars:
+                    raw[artifact_class].append(text)
 
     codebooks: Dict[str, SelectionCodebook] = {}
-    for cls, bodies in raw.items():
-        if len(bodies) < 2:
+    for artifact_class, bodies in raw.items():
+        if len(set(bodies)) < min_pool_size:
             continue
-        try:
-            codebooks[cls] = SelectionCodebook.build(
-                bodies[:max_bodies_per_class], artifact_class=cls, key=key
-            )
-        except ValueError:
-            continue
-
+        codebooks[artifact_class] = SelectionCodebook.build(
+            bodies[:max_bodies_per_class],
+            artifact_class,
+            min_pool_size=min_pool_size,
+            source_digest=source_digest,
+        )
+    if not codebooks:
+        raise SelectionProtocolError(f"no valid codebooks could be built from {root}")
     return codebooks
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# XOR stream (same as decoder for symmetric round-trip)
-# ──────────────────────────────────────────────────────────────────────────────
+class ReceiverReconstructibleCandidateIndex:
+    """Build deterministic, keyed candidate sets from public slot context."""
 
-def _xor_stream(data: bytes, nonce: str, base_key: str = "deploystega-selection-v1") -> bytes:
-    key_bytes = base_key.encode()
-    nonce_bytes = nonce.encode()
-    out = bytearray()
+    def __init__(self, codebooks: Mapping[str, SelectionCodebook]):
+        if not codebooks:
+            raise SelectionProtocolError("at least one codebook is required")
+        self.codebooks = dict(codebooks)
+        self._vectorizers: Dict[str, TfidfVectorizer] = {}
+        self._matrices: Dict[str, Any] = {}
+        for artifact_class, codebook in self.codebooks.items():
+            vectorizer = TfidfVectorizer(
+                lowercase=True,
+                strip_accents="unicode",
+                ngram_range=(1, 2),
+                min_df=1,
+                max_features=50000,
+            )
+            self._vectorizers[artifact_class] = vectorizer
+            self._matrices[artifact_class] = vectorizer.fit_transform(codebook.bodies)
+
+    def candidates_for(
+        self,
+        context: PublicSlotContext,
+        session: SelectionSession,
+        channel_key: bytes,
+    ) -> Tuple[str, ...]:
+        codebook = self.codebooks.get(context.artifact_class)
+        if codebook is None:
+            raise SelectionProtocolError(
+                f"no codebook for slot artifact class {context.artifact_class!r}"
+            )
+
+        if session.retrieval_mode == "global":
+            count = codebook.size
+            selected_indices = list(range(count))
+        else:
+            count = session.candidate_count
+            if codebook.size < count:
+                raise SelectionProtocolError(
+                    f"{context.artifact_class} codebook has {codebook.size} bodies; "
+                    f"session requires {count}"
+                )
+            vectorizer = self._vectorizers[context.artifact_class]
+            matrix = self._matrices[context.artifact_class]
+            query = vectorizer.transform([context.public_anchor])
+            similarities = linear_kernel(query, matrix).ravel()
+            # Body hash provides deterministic tie-breaking when an identifier
+            # or URL produces an all-zero TF-IDF query.
+            selected_indices = sorted(
+                range(codebook.size),
+                key=lambda index: (
+                    -float(similarities[index]),
+                    hashlib.sha256(codebook.bodies[index].encode("utf-8")).digest(),
+                ),
+            )[:count]
+
+        order_key = _derive_key(
+            channel_key,
+            b"candidate-order|" + session.binding() + b"|" + context.binding(),
+        )
+        selected_indices.sort(
+            key=lambda index: hmac.new(
+                order_key,
+                hashlib.sha256(codebook.bodies[index].encode("utf-8")).digest(),
+                hashlib.sha256,
+            ).digest()
+        )
+        return tuple(codebook.bodies[index] for index in selected_indices)
+
+
+def _require_channel_key(channel_key: bytes | str) -> bytes:
+    key = channel_key.encode("utf-8") if isinstance(channel_key, str) else bytes(channel_key)
+    if len(key) < 16:
+        raise SelectionProtocolError("channel key must contain at least 16 bytes")
+    return key
+
+
+def _derive_key(channel_key: bytes, label: bytes) -> bytes:
+    return hmac.new(channel_key, b"deploystega-kdf-v2|" + label, hashlib.sha256).digest()
+
+
+def _session_nonce(channel_key: bytes, session: SelectionSession) -> bytes:
+    return hmac.new(
+        _derive_key(channel_key, b"nonce"),
+        session.binding(),
+        hashlib.sha256,
+    ).digest()[:16]
+
+
+def _xor_stream(data: bytes, *, key: bytes, nonce: bytes) -> bytes:
+    output = bytearray()
     counter = 0
-    while len(out) < len(data):
-        block = hashlib.sha256(
-            key_bytes + b":" + nonce_bytes + b":" + str(counter).encode()
-        ).digest()
-        out.extend(block)
+    while len(output) < len(data):
+        output.extend(
+            hmac.new(
+                key,
+                b"stream|" + nonce + counter.to_bytes(8, "big"),
+                hashlib.sha256,
+            ).digest()
+        )
         counter += 1
-    return bytes(b ^ k for b, k in zip(data, out))
+    return bytes(value ^ mask for value, mask in zip(data, output))
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Encoder
-# ──────────────────────────────────────────────────────────────────────────────
+def _build_frame(payload: bytes, *, channel_key: bytes, session: SelectionSession) -> bytes:
+    if len(payload) > 0xFFFFFFFF:
+        raise SelectionCapacityError("payload exceeds the four-byte frame length")
+    header = FRAME_MAGIC + bytes([PROTOCOL_VERSION]) + len(payload).to_bytes(4, "big")
+    nonce = _session_nonce(channel_key, session)
+    encryption_key = _derive_key(channel_key, b"encryption|" + session.binding())
+    ciphertext = _xor_stream(payload, key=encryption_key, nonce=nonce)
+    authentication_key = _derive_key(channel_key, b"authentication|" + session.binding())
+    tag = hmac.new(
+        authentication_key,
+        session.binding() + header + ciphertext,
+        hashlib.sha256,
+    ).digest()[:FRAME_TAG_BYTES]
+    return header + ciphertext + tag
 
-@dataclass
+
+def _parse_frame(frame: bytes, *, channel_key: bytes, session: SelectionSession) -> bytes:
+    if len(frame) < FRAME_HEADER_BYTES + FRAME_TAG_BYTES:
+        raise SelectionDecodeError("observations do not contain a complete frame")
+    if frame[: len(FRAME_MAGIC)] != FRAME_MAGIC:
+        raise SelectionDecodeError("frame magic mismatch")
+    version = frame[len(FRAME_MAGIC)]
+    if version != PROTOCOL_VERSION:
+        raise SelectionDecodeError(f"frame version {version} is unsupported")
+    payload_length = int.from_bytes(frame[len(FRAME_MAGIC) + 1 : FRAME_HEADER_BYTES], "big")
+    required = FRAME_HEADER_BYTES + payload_length + FRAME_TAG_BYTES
+    if len(frame) < required:
+        raise SelectionDecodeError(
+            f"incomplete frame: need {required} bytes, reconstructed {len(frame)}"
+        )
+    header = frame[:FRAME_HEADER_BYTES]
+    ciphertext = frame[FRAME_HEADER_BYTES : FRAME_HEADER_BYTES + payload_length]
+    received_tag = frame[FRAME_HEADER_BYTES + payload_length : required]
+    authentication_key = _derive_key(channel_key, b"authentication|" + session.binding())
+    expected_tag = hmac.new(
+        authentication_key,
+        session.binding() + header + ciphertext,
+        hashlib.sha256,
+    ).digest()[:FRAME_TAG_BYTES]
+    if not hmac.compare_digest(received_tag, expected_tag):
+        raise SelectionDecodeError("frame authentication failed")
+    nonce = _session_nonce(channel_key, session)
+    encryption_key = _derive_key(channel_key, b"encryption|" + session.binding())
+    return _xor_stream(ciphertext, key=encryption_key, nonce=nonce)
+
+
+@dataclass(frozen=True)
 class SelectionChunk:
-    chunk_index: int
-    bit_offset: int           # bit position in message stream where this chunk starts
-    bits: int                 # number of bits encoded (= codebook.bits_per_selection)
-    value: int                # integer value encoded (= codebook index)
-    body: str                 # real benign body emitted for this chunk
+    slot_sequence: int
+    bits: int
+    body: str
     artifact_class: str
 
 
-@dataclass
+@dataclass(frozen=True)
 class SelectionEncoding:
-    """Complete encoding result for one message."""
-    message: str
-    nonce: str
-    chunks: List[SelectionChunk]
-    codebook_key: str
-    total_bits: int
-    message_bytes: int
+    """Sender-private encoding result; never pass this object to the decoder."""
+
+    chunks: Tuple[SelectionChunk, ...]
+    frame_bytes: int
+    payload_bytes: int
 
     def bodies(self) -> List[str]:
-        return [c.body for c in self.chunks]
+        return [chunk.body for chunk in self.chunks]
 
-    def to_metadata(self) -> dict:
-        """Serialisable metadata needed by the decoder."""
+    def private_report(self) -> Dict[str, Any]:
         return {
-            "encoding": "selection_v1",
-            "nonce": self.nonce,
-            "codebook_key": self.codebook_key,
-            "message_bytes": self.message_bytes,
-            "total_bits": self.total_bits,
-            "chunks": [
-                {
-                    "chunk_index": c.chunk_index,
-                    "bit_offset": c.bit_offset,
-                    "bits": c.bits,
-                    "value": c.value,
-                    "artifact_class": c.artifact_class,
-                    "body_hash": hashlib.sha256(c.body.encode()).hexdigest()[:16],
-                }
-                for c in self.chunks
+            "frame_bytes": self.frame_bytes,
+            "payload_bytes": self.payload_bytes,
+            "chunks": len(self.chunks),
+            "slot_sequences": [chunk.slot_sequence for chunk in self.chunks],
+            "body_hashes": [
+                hashlib.sha256(chunk.body.encode("utf-8")).hexdigest()
+                for chunk in self.chunks
             ],
         }
 
 
 class SelectionEncoder:
-    """Encode a secret message by selecting real benign bodies from codebooks."""
+    """Encode an authenticated frame into receiver-reconstructible selections."""
 
     def __init__(
         self,
-        codebooks: Dict[str, SelectionCodebook],
-        default_artifact_class: str = "PullRequest",
-        nonce: Optional[str] = None,
+        codebooks: Mapping[str, SelectionCodebook],
+        *,
+        channel_key: bytes | str,
     ):
-        if not codebooks:
-            raise ValueError("At least one codebook is required")
-        self.codebooks = codebooks
-        self.default_artifact_class = default_artifact_class
-        self._nonce = nonce or hashlib.sha256(os.urandom(16)).hexdigest()[:16]
-
-    @property
-    def nonce(self) -> str:
-        return self._nonce
+        self.codebooks = dict(codebooks)
+        self.channel_key = _require_channel_key(channel_key)
+        self.candidates = ReceiverReconstructibleCandidateIndex(self.codebooks)
+        self.codebook_id = codebook_manifest_id(self.codebooks)
 
     def encode(
         self,
-        message: str,
-        artifact_class_sequence: Optional[List[str]] = None,
+        message: str | bytes,
+        *,
+        contexts: Sequence[PublicSlotContext],
+        session: SelectionSession,
     ) -> SelectionEncoding:
-        """Encode message into a sequence of real benign bodies.
-
-        Parameters
-        ----------
-        message
-            The plaintext secret to encode.
-        artifact_class_sequence
-            Optional per-chunk artifact_class override. If shorter than the number
-            of needed chunks, cycles back to default_artifact_class.
-        """
-        raw_bytes = message.encode("utf-8")
-        # XOR-scramble so common plaintext bytes don't cluster at low codebook indices
-        scrambled = _xor_stream(raw_bytes, nonce=self._nonce)
-
-        bits = _bytes_to_bitlist(scrambled)
-        total_bits = len(bits)
-
+        if session.codebook_id != self.codebook_id:
+            raise SelectionProtocolError("session codebook_id does not match loaded codebooks")
+        payload = message.encode("utf-8") if isinstance(message, str) else bytes(message)
+        frame = _build_frame(payload, channel_key=self.channel_key, session=session)
+        bits = _bytes_to_bitlist(frame)
+        bit_offset = 0
         chunks: List[SelectionChunk] = []
-        bit_pos = 0
-        chunk_idx = 0
 
-        while bit_pos < total_bits:
-            # Pick artifact_class for this chunk
-            if artifact_class_sequence and chunk_idx < len(artifact_class_sequence):
-                cls = artifact_class_sequence[chunk_idx]
-            else:
-                cls = self.default_artifact_class
-
-            codebook = self.codebooks.get(cls) or next(iter(self.codebooks.values()))
-            k = codebook.bits_per_selection
-
-            # Extract k bits (pad with zeros if near end)
-            chunk_bits = bits[bit_pos: bit_pos + k]
-            if len(chunk_bits) < k:
-                chunk_bits = chunk_bits + [0] * (k - len(chunk_bits))
-
+        for context in contexts:
+            candidates = self.candidates.candidates_for(context, session, self.channel_key)
+            bits_per_selection = int(math.log2(len(candidates)))
+            chunk_bits = bits[bit_offset : bit_offset + bits_per_selection]
+            if not chunk_bits:
+                break
+            if len(chunk_bits) < bits_per_selection:
+                chunk_bits += [0] * (bits_per_selection - len(chunk_bits))
             value = _bitlist_to_int(chunk_bits)
-            body = codebook.body_at(value)
+            chunks.append(
+                SelectionChunk(
+                    slot_sequence=context.sequence,
+                    bits=bits_per_selection,
+                    body=candidates[value],
+                    artifact_class=context.artifact_class,
+                )
+            )
+            bit_offset += bits_per_selection
 
-            chunks.append(SelectionChunk(
-                chunk_index=chunk_idx,
-                bit_offset=bit_pos,
-                bits=k,
-                value=value,
-                body=body,
-                artifact_class=cls,
-            ))
-
-            bit_pos += k
-            chunk_idx += 1
-
+        if bit_offset < len(bits):
+            raise SelectionCapacityError(
+                f"slot schedule carries {bit_offset} bits but framed payload needs {len(bits)}"
+            )
         return SelectionEncoding(
-            message=message,
-            nonce=self._nonce,
-            chunks=chunks,
-            codebook_key=next(iter(self.codebooks.values())).key,
-            total_bits=total_bits,
-            message_bytes=len(raw_bytes),
+            chunks=tuple(chunks),
+            frame_bytes=len(frame),
+            payload_bytes=len(payload),
         )
 
-    def chunks_needed(self, message: str, artifact_class: str = None) -> int:
-        """How many selections are needed to encode this message?"""
-        cls = artifact_class or self.default_artifact_class
-        codebook = self.codebooks.get(cls) or next(iter(self.codebooks.values()))
-        total_bits = len(message.encode("utf-8")) * 8
-        return math.ceil(total_bits / codebook.bits_per_selection)
+    def chunks_needed(
+        self,
+        message: str | bytes,
+        *,
+        contexts: Sequence[PublicSlotContext],
+        session: SelectionSession,
+    ) -> int:
+        payload = message.encode("utf-8") if isinstance(message, str) else bytes(message)
+        bits_required = len(_build_frame(payload, channel_key=self.channel_key, session=session)) * 8
+        capacity = 0
+        for position, context in enumerate(contexts, start=1):
+            candidates = self.candidates.candidates_for(context, session, self.channel_key)
+            capacity += int(math.log2(len(candidates)))
+            if capacity >= bits_required:
+                return position
+        raise SelectionCapacityError(
+            f"slot schedule carries {capacity} bits but framed payload needs {bits_required}"
+        )
 
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Decoder
-# ──────────────────────────────────────────────────────────────────────────────
 
 class SelectionDecoder:
-    """Recover a secret message from selected real benign bodies."""
+    """Decode from observations without encoder-private state."""
 
-    def __init__(self, codebooks: Dict[str, SelectionCodebook]):
-        self.codebooks = codebooks
-
-    def decode(
+    def __init__(
         self,
-        received_bodies: List[str],
-        metadata: dict,
-    ) -> Optional[str]:
-        """Decode a message from received bodies + the metadata dict saved by the encoder.
+        codebooks: Mapping[str, SelectionCodebook],
+        *,
+        channel_key: bytes | str,
+    ):
+        self.codebooks = dict(codebooks)
+        self.channel_key = _require_channel_key(channel_key)
+        self.candidates = ReceiverReconstructibleCandidateIndex(self.codebooks)
+        self.codebook_id = codebook_manifest_id(self.codebooks)
 
-        Returns None if any chunk body cannot be matched in the codebook (corrupt/tampered).
-        """
-        nonce = metadata.get("nonce", "")
-        message_bytes_count = metadata.get("message_bytes")
-        chunk_meta = metadata.get("chunks", [])
+    def decode_bytes(
+        self,
+        received_bodies: Sequence[str],
+        *,
+        contexts: Sequence[PublicSlotContext],
+        session: SelectionSession,
+    ) -> bytes:
+        if session.codebook_id != self.codebook_id:
+            raise SelectionDecodeError("session codebook_id does not match loaded codebooks")
+        if len(received_bodies) != len(contexts):
+            raise SelectionDecodeError(
+                "received body count must equal the public slot context count"
+            )
 
         bits: List[int] = []
+        for body, context in zip(received_bodies, contexts):
+            candidates = self.candidates.candidates_for(context, session, self.channel_key)
+            try:
+                value = candidates.index(_normalise_text(body))
+            except ValueError as exc:
+                raise SelectionDecodeError(
+                    f"observed body is not in the candidate set for slot {context.sequence}"
+                ) from exc
+            bits.extend(_int_to_bitlist(value, int(math.log2(len(candidates)))))
 
-        for i, (body, cmeta) in enumerate(zip(received_bodies, chunk_meta)):
-            cls = cmeta.get("artifact_class", self.default_class())
-            codebook = self.codebooks.get(cls) or next(iter(self.codebooks.values()))
+        frame = _bitlist_to_bytes(bits)
+        return _parse_frame(frame, channel_key=self.channel_key, session=session)
 
-            idx = codebook.index_of(body)
-            if idx is None:
-                # Try fuzzy match via stored body_hash
-                body_hash = cmeta.get("body_hash", "")
-                idx = self._lookup_by_hash_prefix(codebook, body_hash)
-                if idx is None:
-                    return None  # unrecoverable
-
-            k = cmeta.get("bits", codebook.bits_per_selection)
-            chunk_bits = _int_to_bitlist(idx, k)
-            bits.extend(chunk_bits)
-
-        # Trim to message_bytes * 8 bits if we know the message length
-        if message_bytes_count is not None:
-            bits = bits[: message_bytes_count * 8]
-
-        scrambled = _bitlist_to_bytes(bits)
-        raw_bytes = _xor_stream(scrambled, nonce=nonce)
-
-        if message_bytes_count is not None:
-            raw_bytes = raw_bytes[:message_bytes_count]
-
+    def decode_text(
+        self,
+        received_bodies: Sequence[str],
+        *,
+        contexts: Sequence[PublicSlotContext],
+        session: SelectionSession,
+    ) -> str:
+        payload = self.decode_bytes(received_bodies, contexts=contexts, session=session)
         try:
-            return raw_bytes.decode("utf-8")
-        except UnicodeDecodeError:
-            return raw_bytes.decode("utf-8", errors="replace")
-
-    def default_class(self) -> str:
-        return next(iter(self.codebooks))
-
-    def _lookup_by_hash_prefix(
-        self, codebook: SelectionCodebook, hash_prefix: str
-    ) -> Optional[int]:
-        if not hash_prefix:
-            return None
-        for body, idx in codebook._lookup.items():
-            if hashlib.sha256(body.encode()).hexdigest().startswith(hash_prefix):
-                return idx
-        return None
+            return payload.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise SelectionDecodeError("authenticated payload is not valid UTF-8") from exc
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Bit utilities
-# ──────────────────────────────────────────────────────────────────────────────
+def write_session_manifest(
+    path: str | Path,
+    *,
+    session: SelectionSession,
+    contexts: Sequence[PublicSlotContext],
+) -> None:
+    """Write only receiver-allowed state; no encoder output is accepted here."""
+
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "session": session.to_dict(),
+        "slots": [context.to_dict() for context in contexts],
+    }
+    target.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def read_session_manifest(path: str | Path) -> Tuple[SelectionSession, List[PublicSlotContext]]:
+    value = json.loads(Path(path).read_text(encoding="utf-8"))
+    if set(value) != {"session", "slots"}:
+        raise SelectionProtocolError("session manifest may contain only 'session' and 'slots'")
+    session = SelectionSession.from_dict(value["session"])
+    contexts = [PublicSlotContext.from_dict(item) for item in value["slots"]]
+    if [context.sequence for context in contexts] != list(range(len(contexts))):
+        raise SelectionProtocolError("session slot sequences must be contiguous and ordered")
+    return session, contexts
+
 
 def _bytes_to_bitlist(data: bytes) -> List[int]:
-    bits = []
-    for byte in data:
-        for shift in range(7, -1, -1):
-            bits.append((byte >> shift) & 1)
-    return bits
+    return [((byte >> shift) & 1) for byte in data for shift in range(7, -1, -1)]
 
 
-def _bitlist_to_int(bits: List[int]) -> int:
-    result = 0
+def _bitlist_to_int(bits: Sequence[int]) -> int:
+    value = 0
     for bit in bits:
-        result = (result << 1) | bit
-    return result
+        value = (value << 1) | int(bit)
+    return value
 
 
-def _int_to_bitlist(value: int, k: int) -> List[int]:
-    return [(value >> (k - 1 - i)) & 1 for i in range(k)]
+def _int_to_bitlist(value: int, width: int) -> List[int]:
+    return [(value >> (width - 1 - offset)) & 1 for offset in range(width)]
 
 
-def _bitlist_to_bytes(bits: List[int]) -> bytes:
-    # Pad to byte boundary
-    remainder = len(bits) % 8
+def _bitlist_to_bytes(bits: Sequence[int]) -> bytes:
+    padded = list(bits)
+    remainder = len(padded) % 8
     if remainder:
-        bits = bits + [0] * (8 - remainder)
-    out = bytearray()
-    for i in range(0, len(bits), 8):
-        byte = 0
-        for j in range(8):
-            byte = (byte << 1) | bits[i + j]
-        out.append(byte)
-    return bytes(out)
+        padded.extend([0] * (8 - remainder))
+    output = bytearray()
+    for offset in range(0, len(padded), 8):
+        output.append(_bitlist_to_int(padded[offset : offset + 8]))
+    return bytes(output)

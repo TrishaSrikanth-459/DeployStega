@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """
-run_baselines.py — DeployStega baseline evaluations
+run_baselines.py — legacy DeployStega baseline diagnostics
+
+This file is retained for historical individual runs. It is not valid for a
+headline cross-encoder comparison. Use ``scripts/run_matched_baselines.py`` for
+capacity-, carrier-, split-, and schema-matched research results.
 
 Sub-commands:
   adversary   TS-CNN steganalysis classifier (adversary-side baseline)
@@ -539,8 +543,10 @@ def _rewrite_trace_with_nls(
             if isinstance(obj, dict) and obj.get("semantic_text", "").strip():
                 chunk = next(chunk_iter, "[nls-empty]")
                 obj["semantic_text"] = chunk
-                obj["semantic_content_type"] = "NLS_HuffmanGPT2"
-                obj["semantic_label"] = "nls_baseline_payload"
+                artifact_class = str(obj.get("artifact_class") or "unknown")
+                action_type = str(obj.get("action_type") or obj.get("action") or "unknown")
+                obj["semantic_content_type"] = f"{artifact_class}:{action_type}"
+                obj.pop("semantic_label", None)
             lines_out.append(json.dumps(obj) + "\n")
 
     dst_path.parent.mkdir(parents=True, exist_ok=True)
@@ -639,6 +645,10 @@ def run_covert_baseline(args: Namespace) -> None:
         user_key=args.user_key,
         group_key=args.group_key,
         epsilon_smoothing=args.epsilon_smoothing,
+        preclassifier_normalization="drop_lm_length",
+        allow_schema_mismatch=False,
+        semantic_lm_revision="",
+        semantic_embedding_revision="",
     )
 
     print("\n--- Adversarial eval on NLS traces (cross + RF) ---")
@@ -646,11 +656,11 @@ def run_covert_baseline(args: Namespace) -> None:
         results = run_engineered_evaluation(eval_args)
         eps = results.get("epsilon", float("nan"))
         print(f"\n[NLS] Epsilon (cross+RF) = {eps:.4f}")
-        print("[NLS] Compare with our system's epsilon from adversarial_evaluation.py")
-        print("[NLS] Lower epsilon = harder to detect = better for covert side")
+        print("[NLS] Legacy unmatched diagnostic; do not use for a cross-encoder claim")
 
         summary = {
             "baseline": "NLS_HuffmanGPT2",
+            "claim_status": "legacy_unmatched_diagnostic_only",
             "note": "Swap covert encoder; routing/behavioral structure is identical to our system",
             "epsilon": eps,
             "roc_auc": results.get("roc_auc", float("nan")),

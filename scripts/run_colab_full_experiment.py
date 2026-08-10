@@ -1642,15 +1642,13 @@ def main() -> None:
     parser.add_argument("--smoke-seed", type=int, default=123, help="Seed for smoke trace generation and grouped semantic diagnostic")
     parser.add_argument(
         "--encoding-mode",
-        choices=("selection", "token-bin"),
-        default=os.environ.get("DEPLOYSTEGA_ENCODING_MODE", "selection"),
-        help="Covert semantic encoding strategy. selection is the Shivank-style real-body lookup path.",
+        choices=("token-bin",),
+        default="token-bin",
+        help=(
+            "Legacy token-bin workflow only. Selection protocol v2 must use the "
+            "commands in docs/reproducibility.md."
+        ),
     )
-    parser.add_argument("--selection-max-secret-bytes", type=int, default=80)
-    parser.add_argument("--selection-artifact-class", default="PullRequest")
-    parser.add_argument("--selection-codebook-key", default="deploystega-selection-v1")
-    parser.add_argument("--selection-retrieval-mode", choices=("hard-negative", "global"), default="hard-negative")
-    parser.add_argument("--selection-hard-negative-candidates", type=int, default=512)
     args = parser.parse_args()
 
     root = args.root.resolve()
@@ -1730,55 +1728,27 @@ def main() -> None:
             os.environ["STEGO_BENIGN_EXEMPLARS_PATH"] = str(exemplar_path)
         else:
             os.environ.pop("STEGO_BENIGN_EXEMPLARS_PATH", None)
-    else:
-        os.environ.pop("STEGO_BENIGN_EXEMPLARS_PATH", None)
-        os.environ.pop("STEGO_SEMANTIC_STYLE_PROFILE", None)
-        (out / "selection_encoding_report.json").write_text(
-            json.dumps({
-                "encoding_mode": "selection",
-                "source": "Shivank-style real benign body selection; no direct LLM carrier generation",
-                "artifact_class": args.selection_artifact_class,
-                "max_secret_bytes": args.selection_max_secret_bytes,
-            }, indent=2),
-            encoding="utf-8",
-        )
-
     smoke_dir = out / "smoke_traces"
     full_dir = out / "covert_traces_full"
 
     if not args.skip_generation:
         if smoke_dir.exists():
             shutil.rmtree(smoke_dir)
-        if args.encoding_mode == "selection":
-            smoke_cmd = [
-                sys.executable, "scripts/generate_selection_traces.py",
-                "--secrets-dir", "secrets",
-                "--benign-dir", "benign_traces",
-                "--output-dir", str(smoke_dir),
-                "--num-traces", str(args.smoke_traces),
-                "--seed", str(args.smoke_seed),
-                "--max-secret-bytes", str(args.selection_max_secret_bytes),
-                "--artifact-class", args.selection_artifact_class,
-                "--codebook-key", args.selection_codebook_key,
-                "--retrieval-mode", args.selection_retrieval_mode,
-                "--hard-negative-candidates", str(args.selection_hard_negative_candidates),
-            ]
-        else:
-            smoke_cmd = [
-                sys.executable, "scripts/generate_covert_traces.py",
-                "--secrets-dir", "secrets",
-                "--output-dir", str(smoke_dir),
-                "--behavior-priors", "behavioral_priors.json",
-                "--feasibility-dir", "benign_traces",
-                "--manifest", "experiments/experiment_manifest.json",
-                "--num-traces", str(args.smoke_traces),
-                "--workers", str(args.workers),
-                "--seed", str(args.smoke_seed),
-                "--max-secret-chunks", str(args.smoke_max_secret_chunks),
-                "--estimated-bytes-per-chunk", str(estimated_bytes_per_chunk),
-            ]
-            if args.diverse_repo_sampling:
-                smoke_cmd.append("--diverse-repo-sampling")
+        smoke_cmd = [
+            sys.executable, "scripts/generate_covert_traces.py",
+            "--secrets-dir", "secrets",
+            "--output-dir", str(smoke_dir),
+            "--behavior-priors", "behavioral_priors.json",
+            "--feasibility-dir", "benign_traces",
+            "--manifest", "experiments/experiment_manifest.json",
+            "--num-traces", str(args.smoke_traces),
+            "--workers", str(args.workers),
+            "--seed", str(args.smoke_seed),
+            "--max-secret-chunks", str(args.smoke_max_secret_chunks),
+            "--estimated-bytes-per-chunk", str(estimated_bytes_per_chunk),
+        ]
+        if args.diverse_repo_sampling:
+            smoke_cmd.append("--diverse-repo-sampling")
         run(smoke_cmd, cwd=root, log_path=log_dir / "01_smoke_generation.log")
 
         smoke_summary = json.loads((smoke_dir / "generation_summary.json").read_text())
@@ -1819,39 +1789,24 @@ def main() -> None:
             return
 
         full_dir.mkdir(parents=True, exist_ok=True)
-        if args.encoding_mode == "selection":
-            run([
-                sys.executable, "scripts/generate_selection_traces.py",
-                "--secrets-dir", "secrets",
-                "--benign-dir", "benign_traces",
-                "--output-dir", str(full_dir),
-                "--num-traces", str(args.target_traces),
-                "--seed", "42",
-                "--max-secret-bytes", str(args.selection_max_secret_bytes),
-                "--artifact-class", args.selection_artifact_class,
-                "--codebook-key", args.selection_codebook_key,
-                "--retrieval-mode", args.selection_retrieval_mode,
-                "--hard-negative-candidates", str(args.selection_hard_negative_candidates),
-            ], cwd=root, log_path=log_dir / "02_full_generation.log")
-        else:
-            run([
-                sys.executable, "scripts/generate_covert_traces.py",
-                "--secrets-dir", "secrets",
-                "--output-dir", str(full_dir),
-                "--behavior-priors", "behavioral_priors.json",
-                "--feasibility-dir", "benign_traces",
-                "--manifest", "experiments/experiment_manifest.json",
-                "--num-traces", str(args.target_traces),
-                "--workers", str(args.workers),
-                "--seed", "42",
-                "--estimated-bytes-per-chunk", str(estimated_bytes_per_chunk),
-                "--min-secret-keep-rate", "0.95",
-            ], cwd=root, log_path=log_dir / "02_full_generation.log")
+        run([
+            sys.executable, "scripts/generate_covert_traces.py",
+            "--secrets-dir", "secrets",
+            "--output-dir", str(full_dir),
+            "--behavior-priors", "behavioral_priors.json",
+            "--feasibility-dir", "benign_traces",
+            "--manifest", "experiments/experiment_manifest.json",
+            "--num-traces", str(args.target_traces),
+            "--workers", str(args.workers),
+            "--seed", "42",
+            "--estimated-bytes-per-chunk", str(estimated_bytes_per_chunk),
+            "--min-secret-keep-rate", "0.95",
+        ], cwd=root, log_path=log_dir / "02_full_generation.log")
 
-            run([
-                sys.executable, "scripts/remove_semantic_backticks.py", str(full_dir),
-                "--summary-path", str(full_dir / "backtick_cleanup_summary.json"),
-            ], cwd=root, log_path=log_dir / "03_backtick_cleanup.log")
+        run([
+            sys.executable, "scripts/remove_semantic_backticks.py", str(full_dir),
+            "--summary-path", str(full_dir / "backtick_cleanup_summary.json"),
+        ], cwd=root, log_path=log_dir / "03_backtick_cleanup.log")
 
     sender_count = count_files(full_dir / "sender", "*.jsonl")
     receiver_count = count_files(full_dir / "receiver", "*.jsonl")
@@ -1891,15 +1846,8 @@ def main() -> None:
             "--workers", "1",
             "--user-key", "role",
             "--group-key", "public_artifact_key",
-            "--include-bert",
-            "--max-samples", str(args.bert_max_samples),
-            "--bert-epochs", str(args.bert_epochs),
-            "--bert-batch-size", "16",
-            "--bert-max-length", "128",
-            "--structural-parity",
-            "--parity-max-pairs", "0",
-            "--parity-events-per-file", "0",
-            "--parity-text-mode", "payload_overlay",
+            "--preclassifier-normalization", "drop_lm_length",
+            "--no-structural-parity",
         ], cwd=root, log_path=log_dir / "04_ablation.log")
 
     print("DONE. Results are in:", out)
