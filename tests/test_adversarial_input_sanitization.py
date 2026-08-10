@@ -42,6 +42,7 @@ def test_normalizer_discards_encoder_identity_and_private_metadata(tmp_path):
 
 def test_semantic_prewarm_batches_unique_texts_and_reuses_cache(monkeypatch):
     calls = {"ppl": [], "kl": [], "embeddings": []}
+    fast_hash_calls = []
 
     def fake_ppl(df, _cfg):
         calls["ppl"].append(df["text"].tolist())
@@ -58,6 +59,17 @@ def test_semantic_prewarm_batches_unique_texts_and_reuses_cache(monkeypatch):
     monkeypatch.setattr(evaluation.SEMANTIC_MODULE, "compute_ppl", fake_ppl)
     monkeypatch.setattr(evaluation.SEMANTIC_MODULE, "compute_kl", fake_kl)
     monkeypatch.setattr(evaluation.SEMANTIC_MODULE, "compute_embeddings", fake_embeddings)
+    original_fast_hash = evaluation.SemanticFeatureExtractor._fast_hash_embedding
+
+    def tracked_fast_hash(self, text, dim=128):
+        fast_hash_calls.append(text)
+        return original_fast_hash(self, text, dim)
+
+    monkeypatch.setattr(
+        evaluation.SemanticFeatureExtractor,
+        "_fast_hash_embedding",
+        tracked_fast_hash,
+    )
 
     evaluation._SEMANTIC_PPL_CACHE.clear()
     evaluation._SEMANTIC_NTOK_CACHE.clear()
@@ -79,6 +91,13 @@ def test_semantic_prewarm_batches_unique_texts_and_reuses_cache(monkeypatch):
         assert extractor.prewarm_texts(["beta", "longer text"]) == 2
         assert len(calls["ppl"]) == 1
         assert len(calls["kl"]) == 1
+        assert len(calls["embeddings"]) == 1
+
+        controlled = evaluation.SemanticFeatureExtractor(
+            normalization_mode="drop_lm_length",
+        )
+        assert controlled.prewarm_texts(["beta", "longer text"]) == 2
+        assert fast_hash_calls == ["beta", "longer text"]
         assert len(calls["embeddings"]) == 1
     finally:
         evaluation._SEMANTIC_PPL_CACHE.clear()

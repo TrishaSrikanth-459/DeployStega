@@ -196,10 +196,10 @@ SEMANTIC_MODULE = load_semantic_module()
 # ----------------------------------------------------------------------
 # Semantic extractor wrapper around semantic_reference/features.py
 # ----------------------------------------------------------------------
-_SEMANTIC_PPL_CACHE: Dict[str, float] = {}
-_SEMANTIC_NTOK_CACHE: Dict[str, int] = {}
-_SEMANTIC_KL_CACHE: Dict[str, float] = {}
-_SEMANTIC_EMB_CACHE: Dict[str, np.ndarray] = {}
+_SEMANTIC_PPL_CACHE: Dict[Tuple[str, str], float] = {}
+_SEMANTIC_NTOK_CACHE: Dict[Tuple[str, str], int] = {}
+_SEMANTIC_KL_CACHE: Dict[Tuple[str, str], float] = {}
+_SEMANTIC_EMB_CACHE: Dict[Tuple[str, str], np.ndarray] = {}
 
 
 def require_immutable_model_revision(value: str, label: str) -> str:
@@ -223,6 +223,7 @@ class SemanticFeatureExtractor(FeatureExtractor):
         "_ntok_cache",
         "_kl_cache",
         "_emb_cache",
+        "_cache_namespace",
         "_normalization_mode",
     )
 
@@ -254,6 +255,15 @@ class SemanticFeatureExtractor(FeatureExtractor):
         self._ntok_cache = _SEMANTIC_NTOK_CACHE
         self._kl_cache = _SEMANTIC_KL_CACHE
         self._emb_cache = _SEMANTIC_EMB_CACHE
+        self._cache_namespace = "|".join(
+            (
+                normalization_mode,
+                cfg.lm_name,
+                str(cfg.lm_revision or "none"),
+                cfg.emb_name,
+                str(cfg.emb_revision or "none"),
+            )
+        )
         self._normalization_mode = normalization_mode
 
     @property
@@ -337,6 +347,9 @@ class SemanticFeatureExtractor(FeatureExtractor):
             vec /= norm
         return vec
 
+    def _cache_key(self, text: str) -> Tuple[str, str]:
+        return self._cache_namespace, text
+
     def _cached_semantic_arrays(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         texts = df["text"].tolist()
         unique_texts = list(dict.fromkeys(texts))
@@ -344,15 +357,17 @@ class SemanticFeatureExtractor(FeatureExtractor):
         skip_lm = self._normalization_mode in {"drop_lm", "drop_lm_length"}
         if skip_lm:
             for text in unique_texts:
-                self._ppl_cache.setdefault(text, 0.0)
-                self._ntok_cache.setdefault(text, 0)
-                self._kl_cache.setdefault(text, 0.0)
+                key = self._cache_key(text)
+                self._ppl_cache.setdefault(key, 0.0)
+                self._ntok_cache.setdefault(key, 0)
+                self._kl_cache.setdefault(key, 0.0)
         else:
             missing_lm = sorted(
                 (
                     text
                     for text in unique_texts
-                    if text not in self._ppl_cache or text not in self._ntok_cache
+                    if self._cache_key(text) not in self._ppl_cache
+                    or self._cache_key(text) not in self._ntok_cache
                 ),
                 key=len,
             )
@@ -360,21 +375,30 @@ class SemanticFeatureExtractor(FeatureExtractor):
                 missing_df = pd.DataFrame({"id": [f"cache:{i}" for i in range(len(missing_lm))], "type": "cached", "text": missing_lm})
                 ppls, ntoks = SEMANTIC_MODULE.compute_ppl(missing_df, self._cfg)
                 for text, ppl, ntok in zip(missing_lm, ppls, ntoks):
-                    self._ppl_cache[text] = float(ppl)
-                    self._ntok_cache[text] = int(ntok)
+                    key = self._cache_key(text)
+                    self._ppl_cache[key] = float(ppl)
+                    self._ntok_cache[key] = int(ntok)
 
             missing_kl = sorted(
-                (text for text in unique_texts if text not in self._kl_cache),
+                (
+                    text
+                    for text in unique_texts
+                    if self._cache_key(text) not in self._kl_cache
+                ),
                 key=len,
             )
             if missing_kl:
                 missing_df = pd.DataFrame({"id": [f"cache:{i}" for i in range(len(missing_kl))], "type": "cached", "text": missing_kl})
                 kls = SEMANTIC_MODULE.compute_kl(missing_df, self._cfg)
                 for text, kl in zip(missing_kl, kls):
-                    self._kl_cache[text] = float(kl)
+                    self._kl_cache[self._cache_key(text)] = float(kl)
 
         missing_emb = sorted(
-            (text for text in unique_texts if text not in self._emb_cache),
+            (
+                text
+                for text in unique_texts
+                if self._cache_key(text) not in self._emb_cache
+            ),
             key=len,
         )
         if missing_emb:
@@ -383,17 +407,18 @@ class SemanticFeatureExtractor(FeatureExtractor):
                 # training. Use a fast lexical semantic sketch for retained pair
                 # distance features instead of spending hours on per-file encodes.
                 for text in missing_emb:
-                    self._emb_cache[text] = self._fast_hash_embedding(text)
+                    self._emb_cache[self._cache_key(text)] = self._fast_hash_embedding(text)
             else:
                 missing_df = pd.DataFrame({"id": [f"cache:{i}" for i in range(len(missing_emb))], "type": "cached", "text": missing_emb})
                 embs = SEMANTIC_MODULE.compute_embeddings(missing_df, self._cfg)
                 for text, emb in zip(missing_emb, embs):
-                    self._emb_cache[text] = np.asarray(emb, dtype=np.float32)
+                    self._emb_cache[self._cache_key(text)] = np.asarray(emb, dtype=np.float32)
 
-        ppls = np.array([self._ppl_cache[text] for text in texts], dtype=np.float64)
-        ntoks = np.array([self._ntok_cache[text] for text in texts], dtype=np.int32)
-        kls = np.array([self._kl_cache[text] for text in texts], dtype=np.float64)
-        embs = np.vstack([self._emb_cache[text] for text in texts]).astype(np.float32)
+        keys = [self._cache_key(text) for text in texts]
+        ppls = np.array([self._ppl_cache[key] for key in keys], dtype=np.float64)
+        ntoks = np.array([self._ntok_cache[key] for key in keys], dtype=np.int32)
+        kls = np.array([self._kl_cache[key] for key in keys], dtype=np.float64)
+        embs = np.vstack([self._emb_cache[key] for key in keys]).astype(np.float32)
         return ppls, ntoks, kls, embs
 
     def prewarm_texts(self, texts: Iterable[str]) -> int:
