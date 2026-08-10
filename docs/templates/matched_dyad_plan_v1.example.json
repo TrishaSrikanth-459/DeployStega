@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "match_sets": [
+    {
+      "match_set_id": "match-001",
+      "split_group": "repository-001",
+      "repository_id": "repository-001",
+      "window": {
+        "start": 1767225600.0,
+        "end": 1767312000.0
+      },
+      "permissions": {
+        "sender": "write",
+        "receiver": "read"
+      },
+      "benign": {
+        "dyad_id": "benign-001",
+        "sender_identity_id": "identity-001",
+        "receiver_identity_id": "identity-002",
+        "repository_id": "repository-001",
+        "permissions": {
+          "sender": "write",
+          "receiver": "read"
+        },
+        "sender_trace": "observed_senders/benign-001-sender.jsonl",
+        "receiver_trace": "observed_receivers/benign-001-receiver.jsonl"
+      },
+      "covert": {
+        "dyad_id": "covert-001",
+        "sender_identity_id": "identity-003",
+        "receiver_identity_id": "identity-004",
+        "repository_id": "repository-001",
+        "permissions": {
+          "sender": "write",
+          "receiver": "read"
+        },
+        "sender_trace": "observed_senders/covert-001-sender.jsonl",
+        "receiver_trace": "observed_receivers/covert-001-receiver.jsonl"
+      }
+    }
+  ]
+}

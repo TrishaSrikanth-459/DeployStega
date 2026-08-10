@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "evidence_type": "permission_audited_test_owned_collaborator_dyads",
+  "authorization": {
+    "owner": "replace with test-account owner",
+    "basis": "replace with approved controlled-study basis",
+    "scope": "replace with exact test-owned accounts and repositories",
+    "approval_reference": "replace with immutable approval record ID",
+    "reviewer": "replace with human reviewer",
+    "reviewed_at": "2026-01-01T00:00:00Z",
+    "review_status": "approved"
+  },
+  "audit": {
+    "auditor": "replace with permission auditor",
+    "audited_at": "2026-01-01T00:00:00Z",
+    "method": "authenticated repository collaborator and permission export",
+    "source_export": {
+      "path": "permission_source_export.json",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  },
+  "attestation": {
+    "test_owned_accounts_and_repositories": true,
+    "legitimate_benign_collaborators": true,
+    "permissions_verified_within_window": true,
+    "repository_membership_verified": true,
+    "no_simulator_outputs": true
+  },
+  "records": [
+    {
+      "match_set_id": "match-001",
+      "split_group": "repository-001",
+      "repository_id": "repository-001",
+      "window": {
+        "start": 1767225600.0,
+        "end": 1767312000.0
+      },
+      "permissions": {
+        "sender": "write",
+        "receiver": "read"
+      },
+      "benign": {
+        "dyad_id": "benign-001",
+        "sender_identity_id": "identity-001",
+        "receiver_identity_id": "identity-002"
+      },
+      "covert": {
+        "dyad_id": "covert-001",
+        "sender_identity_id": "identity-003",
+        "receiver_identity_id": "identity-004"
+      }
+    }
+  ]
+}

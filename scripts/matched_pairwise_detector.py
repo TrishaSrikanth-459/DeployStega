@@ -106,6 +106,118 @@ def _artifact_df(reference_dir: Path) -> Counter:
     return counts
 
 
+def _jsonl_directory_digest(directory: Path) -> str:
+    """Bind a JSONL reference corpus to filenames and exact bytes."""
+    digest = hashlib.sha256()
+    paths = sorted(directory.glob("*.jsonl"))
+    if not paths:
+        raise PairwiseEvaluationError(f"no JSONL traces found in {directory}")
+    for path in paths:
+        digest.update(path.name.encode("utf-8"))
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(block)
+    return digest.hexdigest()
+
+
+def _is_within(path: Path, directory: Path) -> bool:
+    try:
+        path.resolve().relative_to(directory.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _validate_trace_window(
+    events: Sequence[Mapping[str, Any]],
+    *,
+    start: float,
+    end: float,
+    match_set_id: str,
+    dyad_kind: str,
+    role: str,
+) -> None:
+    timestamps = [float(event["timestamp"]) for event in events]
+    if any(timestamp < start or timestamp >= end for timestamp in timestamps):
+        raise PairwiseEvaluationError(
+            f"match set {match_set_id} {dyad_kind} {role} trace has events "
+            "outside the declared common time window"
+        )
+
+
+def _validate_permission_audit(
+    path: Path,
+    *,
+    expected_sha256: str,
+    expected_records: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Validate a human-reviewed, byte-bound collaborator-permission ledger.
+
+    The ledger records an auditable assertion; this function cannot independently
+    prove that the human review or upstream platform export is truthful.
+    """
+    if not path.is_file() or _sha256(path) != expected_sha256:
+        raise PairwiseEvaluationError("permission audit ledger hash mismatch")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if int(value.get("schema_version") or 0) != 1:
+        raise PairwiseEvaluationError("permission audit schema_version must be 1")
+    if value.get("evidence_type") != "permission_audited_test_owned_collaborator_dyads":
+        raise PairwiseEvaluationError("permission audit has the wrong evidence_type")
+    authorization = value.get("authorization")
+    if not isinstance(authorization, dict):
+        raise PairwiseEvaluationError("permission audit authorization must be structured")
+    for key in ("owner", "basis", "scope", "approval_reference", "reviewer", "reviewed_at"):
+        if not str(authorization.get(key) or "").strip():
+            raise PairwiseEvaluationError(f"permission audit authorization is missing {key}")
+    if authorization.get("review_status") != "approved":
+        raise PairwiseEvaluationError("permission audit review_status must be 'approved'")
+    audit = value.get("audit")
+    if not isinstance(audit, dict):
+        raise PairwiseEvaluationError("permission audit metadata must be structured")
+    for key in ("auditor", "audited_at", "method"):
+        if not str(audit.get(key) or "").strip():
+            raise PairwiseEvaluationError(f"permission audit metadata is missing {key}")
+    source_export = audit.get("source_export")
+    if not isinstance(source_export, dict):
+        raise PairwiseEvaluationError("permission audit source_export must be structured")
+    source_path = _resolve(path.parent.resolve(), str(source_export.get("path") or ""))
+    source_hash = str(source_export.get("sha256") or "")
+    if not source_path.is_file() or _sha256(source_path) != source_hash:
+        raise PairwiseEvaluationError("permission audit source export hash mismatch")
+    attestation = value.get("attestation")
+    required = (
+        "test_owned_accounts_and_repositories",
+        "legitimate_benign_collaborators",
+        "permissions_verified_within_window",
+        "repository_membership_verified",
+        "no_simulator_outputs",
+    )
+    if not isinstance(attestation, dict) or any(attestation.get(key) is not True for key in required):
+        raise PairwiseEvaluationError(
+            "permission audit must attest ownership, legitimate collaboration, "
+            "windowed permissions, repository membership, and no simulator outputs"
+        )
+    raw_records = value.get("records")
+    if not isinstance(raw_records, list) or not raw_records:
+        raise PairwiseEvaluationError("permission audit records must be non-empty")
+    records: dict[str, Mapping[str, Any]] = {}
+    for record in raw_records:
+        if not isinstance(record, dict):
+            raise PairwiseEvaluationError("permission audit record must be structured")
+        match_set_id = str(record.get("match_set_id") or "")
+        if not match_set_id or match_set_id in records:
+            raise PairwiseEvaluationError("permission audit match_set_id must be unique/non-empty")
+        records[match_set_id] = record
+    if set(records) != set(expected_records):
+        raise PairwiseEvaluationError("permission audit match sets do not exactly match the evaluation manifest")
+    for match_set_id, expected in expected_records.items():
+        if records[match_set_id] != expected:
+            raise PairwiseEvaluationError(
+                f"permission audit record does not match evaluation match set {match_set_id}"
+            )
+    return value
+
+
 def _mean_popularity(sender, receiver, document_frequency: Counter) -> float:
     keys = {artifact_key(event) for event in list(sender) + list(receiver)}
     return sum(document_frequency.get(key, 1) for key in keys) / max(len(keys), 1)
@@ -122,8 +234,6 @@ def _load_manifest(
     popularity_ratio_tolerance: float,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], Counter]:
     value = json.loads(path.read_text(encoding="utf-8"))
-    if int(value.get("schema_version") or 0) != 1:
-        raise PairwiseEvaluationError("matched dyad manifest schema_version must be 1")
     if value.get("endpoint") != "covert_vs_legitimate_benign_dyads":
         raise PairwiseEvaluationError("manifest endpoint must be covert_vs_legitimate_benign_dyads")
     match_sets = value.get("match_sets")
@@ -136,8 +246,39 @@ def _load_manifest(
     if evidence_type not in {"simulation", "observed_test_owned"}:
         raise PairwiseEvaluationError("evidence_type must be simulation or observed_test_owned")
 
+    schema_version = int(value.get("schema_version") or 0)
+    observed_sender_dir: Path | None = None
+    observed_receiver_dir: Path | None = None
+    permission_audit_path: Path | None = None
+    permission_audit_sha256 = ""
+    validated_observation: dict[str, Any] | None = None
+    if evidence_type == "simulation":
+        if schema_version != 1:
+            raise PairwiseEvaluationError("simulation matched dyad manifest schema_version must be 1")
+    else:
+        if schema_version != 2:
+            raise PairwiseEvaluationError("observed matched dyad evidence requires schema_version 2")
+        if value.get("popularity_reference_sha256") != _jsonl_directory_digest(popularity_dir):
+            raise PairwiseEvaluationError("popularity reference directory hash mismatch")
+        observation_manifest = _resolve(base, str(value.get("observation_manifest") or ""))
+        observed_sender_dir = _resolve(base, str(value.get("observed_sender_dir") or ""))
+        observed_receiver_dir = _resolve(base, str(value.get("observed_receiver_dir") or ""))
+        validated_observation = validate_observation_manifest_v2(
+            observation_manifest,
+            sender_dir=observed_sender_dir,
+            receiver_dir=observed_receiver_dir,
+        )
+        permission_audit = value.get("permission_audit")
+        if not isinstance(permission_audit, dict):
+            raise PairwiseEvaluationError("observed evidence requires a structured permission_audit binding")
+        permission_audit_path = _resolve(base, str(permission_audit.get("path") or ""))
+        permission_audit_sha256 = str(permission_audit.get("sha256") or "")
+
     rows: list[dict[str, Any]] = []
     seen_ids = set()
+    expected_audit_records: dict[str, dict[str, Any]] = {}
+    repository_groups: dict[str, str] = {}
+    identity_groups: dict[str, str] = {}
     for match_set in match_sets:
         match_set_id = str(match_set.get("match_set_id") or "")
         split_group = str(match_set.get("split_group") or "")
@@ -151,7 +292,13 @@ def _load_manifest(
             raise PairwiseEvaluationError(f"match set {match_set_id} lacks matched permissions")
         if not isinstance(window, dict) or float(window.get("start") or 0) >= float(window.get("end") or 0):
             raise PairwiseEvaluationError(f"match set {match_set_id} has an invalid common time window")
+        window_start = float(window["start"])
+        window_end = float(window["end"])
+        previous_group = repository_groups.setdefault(repository_id, split_group)
+        if previous_group != split_group:
+            raise PairwiseEvaluationError("one repository spans multiple split groups")
         pair_rows = []
+        audit_dyads: dict[str, Any] = {}
         for label, key in ((0, "benign"), (1, "covert")):
             dyad = match_set.get(key)
             if not isinstance(dyad, dict):
@@ -164,6 +311,43 @@ def _load_manifest(
             receiver_path, receiver = _load_bound_trace(base, dyad.get("receiver_trace") or {})
             if not sender or not receiver:
                 raise PairwiseEvaluationError(f"match set {match_set_id} contains an empty dyad")
+            _validate_trace_window(
+                sender,
+                start=window_start,
+                end=window_end,
+                match_set_id=match_set_id,
+                dyad_kind=key,
+                role="sender",
+            )
+            _validate_trace_window(
+                receiver,
+                start=window_start,
+                end=window_end,
+                match_set_id=match_set_id,
+                dyad_kind=key,
+                role="receiver",
+            )
+            sender_identity_id = str(dyad.get("sender_identity_id") or "")
+            receiver_identity_id = str(dyad.get("receiver_identity_id") or "")
+            if evidence_type == "observed_test_owned":
+                if not sender_identity_id or not receiver_identity_id or sender_identity_id == receiver_identity_id:
+                    raise PairwiseEvaluationError(
+                        f"match set {match_set_id} {key} requires distinct, non-empty identity IDs"
+                    )
+                assert observed_sender_dir is not None and observed_receiver_dir is not None
+                if not _is_within(sender_path, observed_sender_dir):
+                    raise PairwiseEvaluationError("dyad sender trace is outside the validated observed sender directory")
+                if not _is_within(receiver_path, observed_receiver_dir):
+                    raise PairwiseEvaluationError("dyad receiver trace is outside the validated observed receiver directory")
+                for identity_id in (sender_identity_id, receiver_identity_id):
+                    previous_identity_group = identity_groups.setdefault(identity_id, split_group)
+                    if previous_identity_group != split_group:
+                        raise PairwiseEvaluationError("one observed identity spans multiple split groups")
+            audit_dyads[key] = {
+                "dyad_id": str(dyad.get("dyad_id") or ""),
+                "sender_identity_id": sender_identity_id,
+                "receiver_identity_id": receiver_identity_id,
+            }
             features = pair_features(sender, receiver, document_frequency)
             pair_rows.append({
                 "match_set_id": match_set_id,
@@ -194,26 +378,38 @@ def _load_manifest(
             row["match_popularity_ratio"] = popularity_ratio
         rows.extend(pair_rows)
 
+        if evidence_type == "observed_test_owned":
+            expected_audit_records[match_set_id] = {
+                "match_set_id": match_set_id,
+                "split_group": split_group,
+                "repository_id": repository_id,
+                "window": {"start": window_start, "end": window_end},
+                "permissions": permissions,
+                "benign": audit_dyads["benign"],
+                "covert": audit_dyads["covert"],
+            }
+
     evidence = {
         "evidence_type": evidence_type,
         "claim_status": "simulation_sensitivity_only",
         "observed_receiver_telemetry": False,
     }
     if evidence_type == "observed_test_owned":
-        manifest_path = _resolve(base, str(value.get("observation_manifest") or ""))
-        observed_sender_dir = _resolve(base, str(value.get("observed_sender_dir") or ""))
-        observed_receiver_dir = _resolve(base, str(value.get("observed_receiver_dir") or ""))
-        validated = validate_observation_manifest_v2(
-            manifest_path,
-            sender_dir=observed_sender_dir,
-            receiver_dir=observed_receiver_dir,
+        assert permission_audit_path is not None and validated_observation is not None
+        validated_audit = _validate_permission_audit(
+            permission_audit_path,
+            expected_sha256=permission_audit_sha256,
+            expected_records=expected_audit_records,
         )
+        manifest_path = _resolve(base, str(value.get("observation_manifest") or ""))
         evidence = {
             "evidence_type": evidence_type,
             "claim_status": "observed_test_owned_evidence",
             "observed_receiver_telemetry": True,
             "observation_manifest_sha256": _sha256(manifest_path),
-            "authorization_review_status": validated["authorization"]["review_status"],
+            "authorization_review_status": validated_observation["authorization"]["review_status"],
+            "permission_audit_sha256": permission_audit_sha256,
+            "permission_audit_review_status": validated_audit["authorization"]["review_status"],
         }
     return rows, evidence, document_frequency
 

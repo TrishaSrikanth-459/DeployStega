@@ -317,9 +317,9 @@ It reports all features, each feature group alone, and leave-one-group-out
 ablations for activity, artifact overlap, timing, and rare-artifact weighting.
 The legacy correct-versus-random-receiver endpoint is diagnostic only.
 
-For observed evidence, pass `--evidence-type observed` and an authorization
-manifest bound to the exact trace directories. Build it only after collection
-is complete (later file changes invalidate its hashes):
+For observed evidence, first build a schema-v2 authorization manifest bound to
+the exact trace directories. Build it only after collection is complete (later
+file changes invalidate its hashes):
 
 ```bash
 python3 scripts/build_observation_manifest.py \
@@ -348,6 +348,30 @@ Schema 2 records structured authorization/collection metadata, a collector
 hash, per-file hashes/timestamps/event counts, directory hashes, and explicit
 anti-simulation attestations. It documents an assertion; it does not
 independently prove that the assertion is truthful.
+
+Observed matched-dyad evaluation has an additional fail-closed gate. Start
+from `docs/templates/permission_audit_v1.example.json` and
+`docs/templates/matched_dyad_plan_v1.example.json`. A human reviewer must bind
+the permission ledger to an authenticated collaborator/permission export and
+confirm that the benign dyads are legitimate collaborators—not simulated
+receivers. Then build the byte-bound evaluator manifest:
+
+```bash
+python3 scripts/build_matched_dyad_manifest.py \
+  --plan path/to/matched_dyad_plan.json \
+  --permission-audit path/to/permission_audit.json \
+  --observation-manifest research_runs/observed_receiver_manifest.json \
+  --sender-dir path/to/observed_sender_traces \
+  --receiver-dir path/to/observed_receiver_traces \
+  --popularity-reference-dir path/to/fit_only_popularity_reference \
+  --output research_runs/observed_matched_dyads.json
+```
+
+The builder and evaluator both reject dyad traces outside the validated
+telemetry directories, events outside the common time window, an unbound
+popularity reference, repository or identity leakage across split groups, and
+any mismatch between the plan and permission ledger. They cannot obtain or
+truthfully sign the human authorization record on the researcher's behalf.
 
 If optional BERT ablations are enabled, also pass an immutable Hugging Face
 commit through `--bert-model-revision`; the runner refuses a moving default

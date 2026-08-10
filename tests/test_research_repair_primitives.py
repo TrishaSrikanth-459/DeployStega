@@ -11,10 +11,15 @@ from scripts.behavioral_prior_validation import (
     generate_hierarchical_trace,
     learn_hierarchical_priors,
 )
+from scripts.build_matched_dyad_manifest import build_manifest
 from scripts.collect_gharchive_corpus import normalize_event
 from scripts.equivalence import auc_equivalence_decision
 from scripts.mec_baseline import CodebookSequenceMarginal, decode, encode
-from scripts.matched_pairwise_detector import run_matched_pairwise
+from scripts.matched_pairwise_detector import (
+    _jsonl_directory_digest,
+    _load_manifest,
+    run_matched_pairwise,
+)
 from scripts.pairwise_coupling_detector import (
     PairwiseEvaluationError,
     _directory_digest,
@@ -249,6 +254,153 @@ def test_observation_manifest_v2_is_hash_bound_and_fail_closed(tmp_path):
     with pytest.raises(PairwiseEvaluationError, match="must attest"):
         validate_observation_manifest_v2(
             path, sender_dir=sender_dir, receiver_dir=receiver_dir
+        )
+
+
+def test_observed_matched_dyad_builder_binds_audit_and_rejects_trace_escape(tmp_path):
+    sender_dir = tmp_path / "observed_senders"
+    receiver_dir = tmp_path / "observed_receivers"
+    popularity_dir = tmp_path / "popularity"
+    popularity_dir.mkdir()
+    traces = {
+        "benign_sender": sender_dir / "benign-sender.jsonl",
+        "covert_sender": sender_dir / "covert-sender.jsonl",
+        "benign_receiver": receiver_dir / "benign-receiver.jsonl",
+        "covert_receiver": receiver_dir / "covert-receiver.jsonl",
+    }
+    for name, trace_path in traces.items():
+        _write_trace(trace_path, name)
+    _write_trace(popularity_dir / "reference.jsonl", "reference")
+
+    observation = {
+        "schema_version": 2,
+        "evidence_type": "observed_test_owned",
+        "authorization": {
+            "owner": "research account owner",
+            "basis": "approved controlled study",
+            "scope": "test-owned identities and repositories",
+            "approval_reference": "approval-record-1",
+            "review_status": "approved",
+        },
+        "collection_protocol": {
+            "collector": "exporter",
+            "version": "1",
+            "collector_sha256": hashlib.sha256(b"collector").hexdigest(),
+            "collection_window": "1970-01-01/1970-01-02",
+            "clock_source": "platform UTC",
+            "export_method": "authenticated audit export",
+        },
+        "attestation": {
+            "test_owned_accounts_and_repositories": True,
+            "no_copied_sender_events": True,
+            "no_simulator_outputs": True,
+        },
+        "sender_dir_sha256": _directory_digest(sender_dir),
+        "receiver_dir_sha256": _directory_digest(receiver_dir),
+        "sender_files": _directory_file_manifest(sender_dir),
+        "receiver_files": _directory_file_manifest(receiver_dir),
+    }
+    observation_path = tmp_path / "observation.json"
+    observation_path.write_text(json.dumps(observation), encoding="utf-8")
+
+    source_export = tmp_path / "permission_source_export.json"
+    source_export.write_text('{"authenticated_export":true}\n', encoding="utf-8")
+    permissions = {"sender": "write", "receiver": "read"}
+    audit_record = {
+        "match_set_id": "match-1",
+        "split_group": "repository-1",
+        "repository_id": "repository-1",
+        "window": {"start": 0.0, "end": 1000.0},
+        "permissions": permissions,
+        "benign": {
+            "dyad_id": "benign-1",
+            "sender_identity_id": "identity-1",
+            "receiver_identity_id": "identity-2",
+        },
+        "covert": {
+            "dyad_id": "covert-1",
+            "sender_identity_id": "identity-3",
+            "receiver_identity_id": "identity-4",
+        },
+    }
+    permission_audit = {
+        "schema_version": 1,
+        "evidence_type": "permission_audited_test_owned_collaborator_dyads",
+        "authorization": {
+            "owner": "research account owner",
+            "basis": "approved controlled study",
+            "scope": "test-owned identities and repositories",
+            "approval_reference": "approval-record-1",
+            "reviewer": "human reviewer",
+            "reviewed_at": "2026-01-01T00:00:00Z",
+            "review_status": "approved",
+        },
+        "audit": {
+            "auditor": "human auditor",
+            "audited_at": "2026-01-01T00:00:00Z",
+            "method": "authenticated collaborator export",
+            "source_export": {
+                "path": source_export.name,
+                "sha256": hashlib.sha256(source_export.read_bytes()).hexdigest(),
+            },
+        },
+        "attestation": {
+            "test_owned_accounts_and_repositories": True,
+            "legitimate_benign_collaborators": True,
+            "permissions_verified_within_window": True,
+            "repository_membership_verified": True,
+            "no_simulator_outputs": True,
+        },
+        "records": [audit_record],
+    }
+    permission_audit_path = tmp_path / "permission_audit.json"
+    permission_audit_path.write_text(json.dumps(permission_audit), encoding="utf-8")
+
+    plan_record = dict(audit_record)
+    for key, sender_name, receiver_name in (
+        ("benign", "benign_sender", "benign_receiver"),
+        ("covert", "covert_sender", "covert_receiver"),
+    ):
+        plan_record[key] = {
+            **audit_record[key],
+            "repository_id": "repository-1",
+            "permissions": permissions,
+            "sender_trace": str(traces[sender_name].relative_to(tmp_path)),
+            "receiver_trace": str(traces[receiver_name].relative_to(tmp_path)),
+        }
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(
+        json.dumps({"schema_version": 1, "match_sets": [plan_record]}),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "matched.json"
+    manifest = build_manifest(
+        plan_path=plan_path,
+        permission_audit_path=permission_audit_path,
+        observation_manifest_path=observation_path,
+        sender_dir=sender_dir,
+        receiver_dir=receiver_dir,
+        popularity_reference_dir=popularity_dir,
+        output_path=output_path,
+        activity_ratio_tolerance=1.0,
+        popularity_ratio_tolerance=1.0,
+    )
+    assert manifest["schema_version"] == 2
+    assert manifest["popularity_reference_sha256"] == _jsonl_directory_digest(popularity_dir)
+
+    outside = tmp_path / "outside-sender.jsonl"
+    _write_trace(outside, "outside")
+    escaped = json.loads(output_path.read_text(encoding="utf-8"))
+    escaped["match_sets"][0]["covert"]["sender_trace"] = {
+        "path": outside.name,
+        "sha256": hashlib.sha256(outside.read_bytes()).hexdigest(),
+    }
+    output_path.write_text(json.dumps(escaped), encoding="utf-8")
+    with pytest.raises(PairwiseEvaluationError, match="outside the validated observed sender"):
+        _load_manifest(
+            output_path,
+            activity_ratio_tolerance=1.0,
+            popularity_ratio_tolerance=1.0,
         )
 
 

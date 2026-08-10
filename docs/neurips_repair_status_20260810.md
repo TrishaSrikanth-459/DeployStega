@@ -76,6 +76,17 @@ No authorized, test-owned observed receiver export or permission-audited benign
 collaborator ledger was available. The code fails closed instead of fabricating
 either. These are external evidence blockers, not missing implementation.
 
+The observed endpoint now additionally requires a schema-v2 matched-dyad
+manifest built from a hash-bound permission-audit ledger. Every evaluated trace
+must reside inside the separately validated telemetry directories, every event
+must fall inside the declared common window, the fit-only popularity reference
+is byte-bound, and repositories/identities may not cross split groups. Exact
+input templates and a manifest builder are provided; they do not replace the
+required human authorization and collaborator audit.
+
+The resulting codebase passes all 32 tests, including the pinned independent
+MEC round trip and the observed-evidence fail-closed regression.
+
 ## Capacity-matched baselines
 
 The matrix requires no-payload, random-selection, DeployStega, Huffman-GPT-2,
