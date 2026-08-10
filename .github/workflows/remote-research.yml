@@ -92,6 +92,7 @@ jobs:
             --seeds 42 \
             --max-files-per-class 25 \
             --minimum-test-groups 100 \
+            --legacy-schema-mismatch-diagnostic \
             --semantic-cache-path "$RUNNER_TEMP/cache/smoke.sqlite3" \
             --semantic-lm-revision "$LM_REVISION" \
             --semantic-embedding-revision "$EMBEDDING_REVISION"
@@ -189,7 +190,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/results"
           common=(--semantic-lm-revision "$LM_REVISION" --semantic-embedding-revision "$EMBEDDING_REVISION" --semantic-cache-path "$RUNNER_TEMP/semantic.sqlite3" --seeds "$SEEDS")
           if [[ "$MODE" == historical_full ]]; then
-            python scripts/run_historical_benchmark.py --benign-dir datasets/deploystega_bench_public_20260606/benign_traces --covert-dir datasets/deploystega_bench_public_20260606/covert_traces --output-root "$RUNNER_TEMP/results/evaluation" --observer-views raw,drop_lm_length "${common[@]}"
+            python scripts/run_historical_benchmark.py --benign-dir datasets/deploystega_bench_public_20260606/benign_traces --covert-dir datasets/deploystega_bench_public_20260606/covert_traces --output-root "$RUNNER_TEMP/results/evaluation" --observer-views raw,drop_lm_length --legacy-schema-mismatch-diagnostic "${common[@]}"
           elif [[ "$MODE" == matched ]]; then
             python scripts/run_matched_baselines.py --matrix "$MANIFEST" --output-root "$RUNNER_TEMP/results/evaluation" "${common[@]}"
           else
