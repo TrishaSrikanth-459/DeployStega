@@ -221,7 +221,7 @@ def build_capacity_split(
         "manifest_sha256": _file_hash(manifest_path),
         "codebook_pool_sha256": _file_hash(pool_path),
         "selected_carriers": len(selected_development),
-        "minimum_slots": minimum(
+        "minimum_slots": min(
             _slot_count(record, artifact_class) for record in selected_development
         ),
         "artifact_class": artifact_class,
