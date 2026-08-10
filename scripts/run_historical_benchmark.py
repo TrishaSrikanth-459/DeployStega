@@ -30,6 +30,14 @@ def main() -> None:
     parser.add_argument("--max-files-per-class", type=int)
     parser.add_argument("--equivalence-margin", type=float, default=0.05)
     parser.add_argument("--minimum-test-groups", type=int, default=100)
+    parser.add_argument(
+        "--legacy-schema-mismatch-diagnostic",
+        action="store_true",
+        help=(
+            "Permit class-specific feature vocabularies only for the explicitly "
+            "non-headline historical sensitivity reanalysis"
+        ),
+    )
     args = parser.parse_args()
 
     views = [value.strip() for value in args.observer_views.split(",") if value.strip()]
@@ -76,7 +84,7 @@ def main() -> None:
                 group_key="user_key",
                 epsilon_smoothing=1e-6,
                 preclassifier_normalization=view,
-                allow_schema_mismatch=False,
+                allow_schema_mismatch=args.legacy_schema_mismatch_diagnostic,
                 semantic_lm_revision=args.semantic_lm_revision,
                 semantic_embedding_revision=args.semantic_embedding_revision,
                 semantic_cache_path=args.semantic_cache_path,
@@ -119,12 +127,18 @@ def main() -> None:
             "not a chronological identity-disjoint and text-overlap-resistant new corpus",
             "not permission-matched legitimate collaborator dyads",
             "not observed receiver telemetry",
+            *(
+                ["legacy benchmark has class-specific feature vocabularies; schema mismatch was retained as diagnostic signal"]
+                if args.legacy_schema_mismatch_diagnostic
+                else []
+            ),
         ],
         "benign_dir": str(args.benign_dir.resolve()),
         "covert_dir": str(args.covert_dir.resolve()),
         "observer_views": views,
         "seeds": seeds,
         "max_files_per_class": args.max_files_per_class,
+        "legacy_schema_mismatch_diagnostic": args.legacy_schema_mismatch_diagnostic,
         "semantic_model_revisions": {
             "lm": args.semantic_lm_revision,
             "embedding": args.semantic_embedding_revision,
