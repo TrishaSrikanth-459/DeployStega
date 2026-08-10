@@ -7,6 +7,7 @@ __pycache__/
 
 # Local environments and secrets
 .venv/
+.venv
 venv/
 .env
 .env.*
@@ -18,6 +19,7 @@ venv/
 *.tmux.log
 results/
 outputs/
+research_runs/
 
 # Experiment scratch files generated on VMs
 experiments/latest_*.txt

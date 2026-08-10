@@ -17,15 +17,24 @@ class Config:
     out_pairs: str = "out/pairs.parquet"
     lm_name: str = "gpt2"
     emb_name: str = "sentence-transformers/all-MiniLM-L6-v2"
+    lm_revision: str | None = None
+    emb_revision: str | None = None
     # I got the following constants from chat
     max_chars: int = 8000           
     ppl_max_tokens: int = 512
     kl_prefix_tokens: int = 32      
     batch_size_lm: int = 8
+    max_tokens_per_lm_batch: int = 1024
     batch_size_emb: int = 64
     pair_samples_per_type: int = 100000
     seed: int = 42
-    device: str = "cuda" if torch.cuda.is_available() else "cpu"
+    device: str = (
+        "cuda"
+        if torch.cuda.is_available()
+        else "mps"
+        if torch.backends.mps.is_available()
+        else "cpu"
+    )
 
 
 _LM_COMPONENT_CACHE = {}
@@ -33,13 +42,18 @@ _EMBEDDING_MODEL_CACHE = {}
 
 
 def _get_lm_components(cfg: Config):
-    key = (cfg.lm_name, cfg.device)
+    if not cfg.lm_revision:
+        raise ValueError("Config.lm_revision must be an immutable model commit")
+    key = (cfg.lm_name, cfg.lm_revision, cfg.device)
     cached = _LM_COMPONENT_CACHE.get(key)
     if cached is None:
-        tok = AutoTokenizer.from_pretrained(cfg.lm_name)
+        tok = AutoTokenizer.from_pretrained(cfg.lm_name, revision=cfg.lm_revision)
         if tok.pad_token is None:
             tok.pad_token = tok.eos_token
-        lm = AutoModelForCausalLM.from_pretrained(cfg.lm_name).to(cfg.device)
+        lm = AutoModelForCausalLM.from_pretrained(
+            cfg.lm_name,
+            revision=cfg.lm_revision,
+        ).to(cfg.device)
         lm.eval()
         cached = (tok, lm)
         _LM_COMPONENT_CACHE[key] = cached
@@ -47,10 +61,16 @@ def _get_lm_components(cfg: Config):
 
 
 def _get_embedding_model(cfg: Config):
-    key = (cfg.emb_name, cfg.device)
+    if not cfg.emb_revision:
+        raise ValueError("Config.emb_revision must be an immutable model commit")
+    key = (cfg.emb_name, cfg.emb_revision, cfg.device)
     model = _EMBEDDING_MODEL_CACHE.get(key)
     if model is None:
-        model = SentenceTransformer(cfg.emb_name, device=cfg.device)
+        model = SentenceTransformer(
+            cfg.emb_name,
+            revision=cfg.emb_revision,
+            device=cfg.device,
+        )
         _EMBEDDING_MODEL_CACHE[key] = model
     return model
 
@@ -71,15 +91,72 @@ def load_jsonl(path: str, max_chars: int) -> pd.DataFrame:
     return df
 
 
+def masked_causal_nll(
+    logits: torch.Tensor,
+    input_ids: torch.Tensor,
+    attention_mask: torch.Tensor,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Return per-sequence causal NLL without materializing full log-probabilities."""
+    shift_logits = logits[:, :-1, :]
+    shift_labels = input_ids[:, 1:]
+    shift_attn = attention_mask[:, 1:]
+    token_nll = torch.nn.functional.cross_entropy(
+        shift_logits.reshape(-1, shift_logits.size(-1)),
+        shift_labels.reshape(-1),
+        reduction="none",
+    ).reshape_as(shift_labels)
+    token_counts = shift_attn.sum(dim=1).clamp(min=1)
+    nll = (token_nll * shift_attn).sum(dim=1) / token_counts
+    return nll, token_counts
+
+
+def bounded_batch_ranges(
+    token_lengths: List[int],
+    max_batch_size: int,
+    max_tokens_per_batch: int,
+) -> List[Tuple[int, int]]:
+    """Greedily bound padded-token volume while preserving row order."""
+    ranges: List[Tuple[int, int]] = []
+    start = 0
+    while start < len(token_lengths):
+        end = start
+        max_length = 0
+        while end < len(token_lengths) and end - start < max_batch_size:
+            candidate_max = max(max_length, int(token_lengths[end]))
+            candidate_size = end - start + 1
+            if (
+                end > start
+                and candidate_max * candidate_size > max_tokens_per_batch
+            ):
+                break
+            max_length = candidate_max
+            end += 1
+        ranges.append((start, end))
+        start = end
+    return ranges
+
+
 def compute_ppl(df: pd.DataFrame, cfg: Config) -> Tuple[np.ndarray, np.ndarray]:
     tok, lm = _get_lm_components(cfg)
 
     ppls = np.zeros(len(df), dtype=np.float64)
     ntoks = np.zeros(len(df), dtype=np.int32)
+    texts = df["text"].tolist()
+    tokenized = tok(
+        texts,
+        truncation=True,
+        max_length=cfg.ppl_max_tokens,
+        add_special_tokens=True,
+    )["input_ids"]
+    batch_ranges = bounded_batch_ranges(
+        [len(value) for value in tokenized],
+        cfg.batch_size_lm,
+        cfg.max_tokens_per_lm_batch,
+    )
 
     with torch.no_grad():
-        for start in tqdm(range(0, len(df), cfg.batch_size_lm), desc="PPL"):
-            batch = df.iloc[start:start + cfg.batch_size_lm]["text"].tolist()
+        for start, end in tqdm(batch_ranges, desc="PPL"):
+            batch = texts[start:end]
             enc = tok(
                 batch,
                 return_tensors="pt",
@@ -90,18 +167,10 @@ def compute_ppl(df: pd.DataFrame, cfg: Config) -> Tuple[np.ndarray, np.ndarray]:
             input_ids = enc["input_ids"].to(cfg.device)
             attn = enc["attention_mask"].to(cfg.device)
             out = lm(input_ids=input_ids, attention_mask=attn)
-            logits = out.logits  
-            shift_logits = logits[:, :-1, :]
-            shift_labels = input_ids[:, 1:]
-            shift_attn = attn[:, 1:]
-            log_probs = torch.log_softmax(shift_logits, dim=-1)
-            tgt_logp = log_probs.gather(-1, shift_labels.unsqueeze(-1)).squeeze(-1)
-            tgt_logp = tgt_logp * shift_attn
-            token_counts = shift_attn.sum(dim=1).clamp(min=1)
-            nll = (-tgt_logp.sum(dim=1) / token_counts)  
+            nll, token_counts = masked_causal_nll(out.logits, input_ids, attn)
             ppl = torch.exp(nll)
-            ppls[start:start + len(batch)] = ppl.detach().cpu().numpy()
-            ntoks[start:start + len(batch)] = token_counts.detach().cpu().numpy().astype(np.int32)
+            ppls[start:end] = ppl.detach().cpu().numpy()
+            ntoks[start:end] = token_counts.detach().cpu().numpy().astype(np.int32)
     return ppls, ntoks
 
 

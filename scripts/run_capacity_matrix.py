@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Run prospective matched experiments for every declared payload capacity.
+
+Each capacity point references a complete matched-baseline matrix. Detectors are
+retrained at every point; frozen scores are never filtered post hoc.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Dict, List
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(PROJECT_ROOT))
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+from run_matched_baselines import MatchedMatrixError, run_matrix  # noqa: E402
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--capacity-manifest", type=Path, required=True)
+    parser.add_argument("--output-root", type=Path, required=True)
+    parser.add_argument("--observer-views", default="raw,drop_lm_length")
+    parser.add_argument("--seeds", default="42,43,44,45,46")
+    parser.add_argument("--features", choices=["behavioral", "semantic", "cross"], default="cross")
+    parser.add_argument("--classifier", choices=["logistic", "rf", "svm"], default="rf")
+    parser.add_argument("--target-fpr", type=float, default=0.05)
+    parser.add_argument("--test-size", type=float, default=0.3)
+    parser.add_argument("--validation-size", type=float, default=0.2)
+    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--experiment-manifest", default="experiments/experiment_manifest.json")
+    parser.add_argument("--semantic-lm-revision", default="")
+    parser.add_argument("--semantic-embedding-revision", default="")
+    parser.add_argument("--semantic-cache-path", default="")
+    parser.add_argument("--equivalence-margin", type=float, default=0.05)
+    parser.add_argument("--minimum-test-groups", type=int, default=100)
+    args = parser.parse_args()
+
+    manifest = json.loads(args.capacity_manifest.read_text(encoding="utf-8"))
+    if int(manifest.get("schema_version") or 0) != 1:
+        raise MatchedMatrixError("capacity manifest schema_version must be 1")
+    settings = manifest.get("settings")
+    if not isinstance(settings, list) or not settings:
+        raise MatchedMatrixError("capacity manifest must contain non-empty settings")
+    views = [value.strip() for value in args.observer_views.split(",") if value.strip()]
+    seeds = [int(value.strip()) for value in args.seeds.split(",") if value.strip()]
+    results: List[Dict[str, Any]] = []
+
+    for setting in settings:
+        useful_bits = int(setting["useful_payload_bits"])
+        matrix_path = Path(setting["matrix"])
+        if not matrix_path.is_absolute():
+            matrix_path = (args.capacity_manifest.parent / matrix_path).resolve()
+        setting_output = args.output_root / f"capacity_{useful_bits:06d}_bits"
+        result = run_matrix(
+            matrix_path=matrix_path,
+            output_root=setting_output,
+            observer_views=views,
+            seeds=seeds,
+            features=args.features,
+            classifier=args.classifier,
+            target_fpr=args.target_fpr,
+            test_size=args.test_size,
+            validation_size=args.validation_size,
+            workers=args.workers,
+            manifest_path=args.experiment_manifest,
+            allow_incomplete=False,
+            semantic_lm_revision=args.semantic_lm_revision,
+            semantic_embedding_revision=args.semantic_embedding_revision,
+            semantic_cache_path=args.semantic_cache_path,
+            equivalence_margin=args.equivalence_margin,
+            minimum_test_groups=args.minimum_test_groups,
+        )
+        observed_bits = result["validation"]["useful_payload_bit_values"]
+        if observed_bits != [useful_bits]:
+            raise MatchedMatrixError(
+                f"setting declares {useful_bits} useful bits but payload manifests contain {observed_bits}"
+            )
+        results.append(
+            {
+                "useful_payload_bits": useful_bits,
+                "matrix": str(matrix_path),
+                "output": str(setting_output),
+                "runs": result["runs"],
+                "paired_auc_differences": result["paired_auc_differences"],
+            }
+        )
+
+    summary = {
+        "schema_version": 1,
+        "analysis_type": "prospective_retrained_capacity_sweep",
+        "post_hoc_score_filtering": False,
+        "settings": results,
+    }
+    args.output_root.mkdir(parents=True, exist_ok=True)
+    (args.output_root / "capacity_results.json").write_text(
+        json.dumps(summary, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()

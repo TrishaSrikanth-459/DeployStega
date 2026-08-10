@@ -1,25 +1,25 @@
 # Core scientific stack
-numpy
-pandas
-scipy
-scikit-learn
-joblib
+numpy>=1.26,<3
+pandas>=2.2,<4
+scipy>=1.12,<2
+scikit-learn>=1.4,<2
+joblib>=1.3,<2
 
 # Plotting and reports
-matplotlib
-seaborn
+matplotlib>=3.8,<4
+seaborn>=0.13,<1
 
 # NLP / semantic adversary features
-torch
-transformers
-sentence-transformers
-nltk
+torch>=2.2,<3
+transformers>=4.40,<6
+sentence-transformers>=3,<6
+nltk>=3.8,<4
 
 # Trace generation and API integrations
-openai
-requests
-tqdm
+openai>=1.30,<3
+requests>=2.31,<3
+tqdm>=4.66,<5
 
 # Optional data extraction utilities used by behavioral_priors.py / notebooks
-datasets
-hdbscan
+datasets>=2.19,<5
+hdbscan>=0.8.36,<1

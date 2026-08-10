@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Relate payload capacity to existing adversary scores.
+"""Post-hoc diagnostic relating payload size to frozen adversary scores.
 
 This dependency-free analysis uses already-frozen classifier score files and the
 public receiver metadata. It does not retrain adversaries. For each classifier,
 it bins covert test examples by decoded payload size and computes AUC against the
-same benign test scores within each bin.
+same benign test scores within each bin. This is not a prospective capacity
+experiment and must not be used for a capacity or safety claim.
 """
 
 from __future__ import annotations
@@ -143,6 +144,9 @@ def analyze_score_dir(score_dir: Path, capacity: dict[str, dict], bins: int) -> 
         labels = [0] * len(negatives) + [1] * len(pos_bin)
         scores = [r["score"] for r in negatives] + [r["score"] for r in pos_bin]
         report = {
+            "analysis_type": "post_hoc_frozen_score_diagnostic",
+            "claim_status": "must_not_be_used_for_capacity_or_safety_claims",
+            "detectors_retrained_per_capacity": False,
             "bin_index": i,
             "bits_min": lo,
             "bits_max": hi,

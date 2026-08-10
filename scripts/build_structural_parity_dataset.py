@@ -1,33 +1,34 @@
 #!/usr/bin/env python3
-"""Build structurally paired benign/covert trace inputs for adversarial eval.
+"""Build exact benign/covert pairs from final carrier slots.
 
-This addresses the generator-gap failure mode: classifiers should not separate
-benign D from covert D' using trace length, role labels, repo namespaces,
-identifier distributions, revisit rates, action-key presence, or time anchors.
-
-For each pair, both output files use the same benign carrier event sequence.
-Both outputs use the same benign carrier sequence. Diagnostic modes can either
-use original benign text on both sides, draw both sides from a generated pool,
-or overlay actual covert payload texts onto the matched benign carrier while
-leaving non-payload carrier text unchanged. Structural routing fields are
-otherwise identical.
+This builder does not move payload text onto a new skeleton.  Each generated
+covert trace is paired with the exact held-out carrier template named in its
+generation summary.  Structural fields must match event-for-event, and text
+may differ only at slots listed in the receiver session manifest.
 """
+
 from __future__ import annotations
 
 import argparse
 import json
-import random
 import shutil
+import sys
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-TEXT_FILES = [
-    "gharchive_clean.csv",
-    "imdb_clean.csv",
-    "twitter_clean.csv",
-    "combined.txt",
-]
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
 
+from routing.semantic.selection_encoder import (  # noqa: E402
+    PublicSlotContext,
+    SelectionProtocolError,
+    event_text,
+    observation_matches_context,
+    read_session_manifest,
+)
+
+
+TEXT_KEYS = {"semantic_text", "text", "body", "message", "content", "title"}
 DROP_KEYS = {
     "experiment_id",
     "semantic_label",
@@ -35,398 +36,297 @@ DROP_KEYS = {
     "semantic_meaning",
     "semantic_ref",
     "role",
+    "user_key",
+    "source_trace_id",
     "metadata",
+    "payload_chunk_index",
+    "payload_bits",
 }
 
 
-def _load_jsonl_events(path: Path) -> List[Dict[str, Any]]:
+class StructuralParityError(ValueError):
+    pass
+
+
+def _load_jsonl(path: Path) -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
-    with path.open("r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
+    with path.open("r", encoding="utf-8", errors="strict") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
                 continue
             try:
-                obj = json.loads(line)
-            except Exception:
-                continue
-            if not isinstance(obj, dict):
-                continue
-            if "epoch" in obj and ("identifier" in obj or "url" in obj):
-                rows.append(obj)
+                value = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise StructuralParityError(f"invalid JSON in {path}:{line_number}: {exc}") from exc
+            if not isinstance(value, dict):
+                raise StructuralParityError(f"expected object in {path}:{line_number}")
+            rows.append(value)
+    if not rows:
+        raise StructuralParityError(f"trace is empty: {path}")
     return rows
 
 
-def _usable_files(directory: Path) -> List[Path]:
-    return [path for path in sorted(directory.glob("*.jsonl")) if _load_jsonl_events(path)]
+def _write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
-def _load_cover_texts(project_root: Path) -> List[str]:
-    texts: List[str] = []
-    for name in TEXT_FILES:
-        path = project_root / name
-        if not path.exists():
-            continue
-        with path.open("r", encoding="utf-8", errors="ignore") as f:
-            for line in f:
-                text = line.strip()
-                if len(text) >= 20:
-                    texts.append(text[:2000])
-    if not texts:
-        texts = [
-            "Reviewed the change and left a concise note about the implementation details.",
-            "Checked the repository activity and confirmed the issue discussion is routine.",
-            "Updated the thread with a normal maintenance comment for future reference.",
-        ]
-    return texts
+def _normalise_text(value: str) -> str:
+    return " ".join(value.replace("\x00", "").split())
 
 
-def _first_text(event: Dict[str, Any]) -> str:
-    for key in ("semantic_text", "text", "body", "message", "content", "title"):
-        value = event.get(key)
-        if value is not None and str(value).strip():
-            return str(value).strip()[:4000]
-    return ""
+def _parity_text(event: Mapping[str, Any]) -> str:
+    value = event_text(event)
+    if value:
+        return value
+    title = event.get("title")
+    return str(title).replace("\x00", "").strip() if title is not None else ""
 
 
-def _extract_payload_texts(events: Iterable[Dict[str, Any]]) -> List[str]:
-    out: List[str] = []
-    for event in events:
-        text = _first_text(event)
-        if text:
-            out.append(text)
-    return out
+def _action(event: Mapping[str, Any]) -> str:
+    return str(event.get("action_type") or event.get("action") or "").strip().lower()
 
 
-def _extract_payload_chunk_texts(events: Iterable[Dict[str, Any]]) -> List[str]:
-    out: List[str] = []
-    for event in events:
-        if "payload_chunk_index" not in event:
-            continue
-        text = _first_text(event)
-        if text:
-            out.append(text)
-    return out
+def _structural_view(event: Mapping[str, Any], *, event_index: int) -> Dict[str, Any]:
+    view = {
+        key: value
+        for key, value in event.items()
+        if key not in TEXT_KEYS
+        and key not in DROP_KEYS
+        and not key.startswith("semantic_")
+    }
+    view["epoch"] = int(view.get("epoch", event_index))
+    action = _action(event)
+    view["action"] = action
+    view["action_type"] = action
+    return view
 
 
-def _load_original_benign_texts(benign_files: Sequence[Path]) -> List[str]:
-    texts: List[str] = []
-    for path in benign_files:
-        texts.extend(_extract_payload_texts(_load_jsonl_events(path)))
-    return [text for text in texts if text and text.strip()]
+def _paired_event(
+    carrier: Mapping[str, Any],
+    *,
+    text: str,
+    pair_id: str,
+    event_index: int,
+    role: str,
+) -> Dict[str, Any]:
+    output = _structural_view(carrier, event_index=event_index)
+    output["role"] = role
+    output["user_key"] = pair_id
+    output["source_trace_id"] = pair_id
+    output["semantic_text"] = text
+    artifact_class = str(output.get("artifact_class") or output.get("artifactClass") or "unknown")
+    output["semantic_content_type"] = f"{artifact_class}:{output['action_type']}"
+    return output
 
 
-def _build_length_buckets(texts: Sequence[str], bucket_size: int = 100) -> Dict[int, List[str]]:
-    buckets: Dict[int, List[str]] = {}
-    for text in texts:
-        if not text:
-            continue
-        buckets.setdefault(max(0, len(text) // bucket_size), []).append(text)
-    return buckets
+def _scheduled_indices(
+    rows: Sequence[Mapping[str, Any]],
+    contexts: Sequence[PublicSlotContext],
+) -> List[int]:
+    indices: List[int] = []
+    search_start = 0
+    for context in contexts:
+        matched: Optional[int] = None
+        for index in range(search_start, len(rows)):
+            row = rows[index]
+            if observation_matches_context(row, context):
+                matched = index
+                break
+        if matched is None:
+            raise StructuralParityError(
+                f"session slot {context.sequence} cannot be matched to the generated trace"
+            )
+        indices.append(matched)
+        search_start = matched + 1
+    return indices
 
 
-def _sample_length_matched_text(
-    texts: Sequence[str],
-    buckets: Dict[int, List[str]],
-    target_len: int,
-    rng: random.Random,
-    forbidden: Optional[Set[str]] = None,
-    bucket_size: int = 100,
-) -> str:
-    forbidden = forbidden or set()
-    if not texts:
-        return "Reviewed the change and left a concise note about the implementation details."
-
-    target_bucket = max(0, target_len // bucket_size)
-    max_radius = max(8, max(buckets.keys(), default=0) + 1)
-    for radius in range(max_radius + 1):
-        candidate_buckets = [target_bucket] if radius == 0 else [target_bucket - radius, target_bucket + radius]
-        candidates: List[str] = []
-        for bucket in candidate_buckets:
-            if bucket in buckets:
-                candidates.extend(t for t in buckets[bucket] if t not in forbidden)
-        if candidates:
-            return rng.choice(candidates)
-
-    candidates = [t for t in texts if t not in forbidden]
-    return rng.choice(candidates or list(texts))
-
-
-def _payload_slot_text(
-    primary_texts: Sequence[str],
-    fallback_texts: Sequence[str],
-    fallback_buckets: Dict[int, List[str]],
-    slot: int,
-    rng: random.Random,
-    target_len: Optional[int] = None,
-    forbidden: Optional[Set[str]] = None,
-) -> str:
-    if slot < len(primary_texts):
-        text = primary_texts[slot]
-        if text and (not forbidden or text not in forbidden):
-            return text
-
-    if target_len is None:
-        if primary_texts:
-            target_len = len(primary_texts[slot % len(primary_texts)])
-        else:
-            target_len = len(rng.choice(list(fallback_texts))) if fallback_texts else 100
-    return _sample_length_matched_text(fallback_texts, fallback_buckets, target_len, rng, forbidden)
-
-
-def _normalize_carrier_event(event: Dict[str, Any], pair_id: str, idx: int, role: str) -> Dict[str, Any]:
-    out = {k: v for k, v in event.items() if k not in DROP_KEYS and not k.startswith("semantic_")}
-    out["role"] = role
-    out["user_key"] = pair_id
-    out["source_trace_id"] = pair_id
-    out["epoch"] = int(out.get("epoch", idx))
-    if "action" in out and "action_type" not in out:
-        out["action_type"] = out["action"]
-    elif "action_type" in out and "action" not in out:
-        out["action"] = out["action_type"]
-    else:
-        out.setdefault("action", "view")
-        out.setdefault("action_type", out["action"])
-    out["semantic_content_type"] = "GitHubText"
-    return out
+def _prepare_output(out_root: Path, *, overwrite: bool) -> None:
+    if out_root.exists() and any(out_root.iterdir()):
+        if not overwrite:
+            raise StructuralParityError(
+                f"output directory is not empty: {out_root}; pass --overwrite to replace it"
+            )
+        resolved = out_root.resolve()
+        if resolved == Path(resolved.anchor):
+            raise StructuralParityError("refusing to overwrite a filesystem root")
+        shutil.rmtree(resolved)
+    out_root.mkdir(parents=True, exist_ok=True)
 
 
 def build_structural_parity_dataset(
-    benign_dir: str | Path,
+    carrier_dir: str | Path,
     covert_dir: str | Path,
     out_root: str | Path,
     *,
-    project_root: str | Path,
-    seed: int = 42,
+    generation_summary_path: str | Path,
+    session_manifest_dir: str | Path,
     max_pairs: Optional[int] = None,
-    max_events_per_file: Optional[int] = 200,
     role: str = "sender",
-    text_mode: str = "benign_trace",
-    overwrite: bool = True,
+    overwrite: bool = False,
 ) -> Tuple[Path, Path, Dict[str, Any]]:
-    benign_dir = Path(benign_dir)
+    carrier_dir = Path(carrier_dir)
     covert_dir = Path(covert_dir)
     out_root = Path(out_root)
-    project_root = Path(project_root)
+    session_manifest_dir = Path(session_manifest_dir)
+    generation_summary_path = Path(generation_summary_path)
+    _prepare_output(out_root, overwrite=overwrite)
+
+    generation = json.loads(generation_summary_path.read_text(encoding="utf-8"))
+    if generation.get("protocol_version") != 2:
+        raise StructuralParityError("structural parity requires selection protocol version 2")
+    trace_records = list(generation.get("traces") or [])
+    if max_pairs is not None:
+        trace_records = trace_records[:max_pairs]
+    if not trace_records:
+        raise StructuralParityError("generation summary contains no traces")
+
     benign_out = out_root / "benign"
     covert_out = out_root / "covert"
-
-    if overwrite and out_root.exists():
-        shutil.rmtree(out_root)
     benign_out.mkdir(parents=True, exist_ok=True)
     covert_out.mkdir(parents=True, exist_ok=True)
+    pair_records: List[Dict[str, Any]] = []
 
-    benign_files = _usable_files(benign_dir)
-    covert_files = _usable_files(covert_dir)
-    if not benign_files:
-        raise ValueError(f"No usable benign JSONL files found in {benign_dir}")
-    if not covert_files:
-        raise ValueError(f"No usable covert JSONL files found in {covert_dir}")
-
-    rng = random.Random(seed)
-    rng.shuffle(benign_files)
-    rng.shuffle(covert_files)
-    pair_count = min(len(benign_files), len(covert_files))
-    if max_pairs is not None:
-        pair_count = min(pair_count, int(max_pairs))
-
-    if text_mode == "corpus_cover":
-        text_mode = "benign_trace"
-    if text_mode not in {"benign_trace", "generated_pool", "payload_overlay"}:
-        raise ValueError(
-            f"Unsupported text_mode={text_mode!r}; expected benign_trace, generated_pool, or payload_overlay"
-        )
-
-    original_benign_text_pool = _load_original_benign_texts(benign_files)
-    if not original_benign_text_pool:
-        raise ValueError("No text fields found in original benign traces; cannot build benign-only semantic parity data")
-    benign_buckets = _build_length_buckets(original_benign_text_pool)
-
-    # Diagnostic-only modes kept for controlled debugging. generated_pool replaces
-    # every carrier text with generated/covert text and can exaggerate semantic
-    # distinguishability. payload_overlay is the more faithful paired diagnostic:
-    # it keeps benign carrier text unchanged and overlays only actual payload
-    # chunks from the covert trace onto the matched covert side.
-    covert_payloads_by_path: Dict[Path, List[str]] = {}
-    generated_text_pool: List[str] = []
-    generated_buckets: Dict[int, List[str]] = {}
-    if text_mode in {"generated_pool", "payload_overlay"}:
-        cover_texts = _load_cover_texts(project_root)
-        for path in covert_files:
-            events = _load_jsonl_events(path)
-            payloads = _extract_payload_chunk_texts(events)
-            if text_mode == "generated_pool" and not payloads:
-                payloads = _extract_payload_texts(events)
-            covert_payloads_by_path[path] = payloads
-        generated_text_pool = [text for payloads in covert_payloads_by_path.values() for text in payloads]
-        if not generated_text_pool:
-            generated_text_pool = cover_texts
-        generated_buckets = _build_length_buckets(generated_text_pool)
-
-    manifest: List[Dict[str, Any]] = []
-
-    for i in range(pair_count):
-        pair_id = f"parity_{i:06d}"
-        carrier_path = benign_files[i % len(benign_files)]
-        payload_path = covert_files[i % len(covert_files)]
-        benign_payload_path = covert_files[(i + max(1, pair_count // 2)) % len(covert_files)]
-        if benign_payload_path == payload_path and len(covert_files) > 1:
-            benign_payload_path = covert_files[(i + 1) % len(covert_files)]
-        source_carrier_events = _load_jsonl_events(carrier_path)
-        if max_events_per_file is not None and max_events_per_file > 0:
-            carrier_events = source_carrier_events[: int(max_events_per_file)]
-        else:
-            carrier_events = source_carrier_events
-        payload_texts: List[str] = []
-        benign_payload_texts: List[str] = []
-        if text_mode in {"generated_pool", "payload_overlay"}:
-            payload_texts = covert_payloads_by_path.get(payload_path, [])
-            benign_payload_texts = covert_payloads_by_path.get(benign_payload_path, [])
-            if not payload_texts:
-                payload_texts = [_sample_length_matched_text(generated_text_pool, generated_buckets, 250, rng)]
-            if text_mode == "generated_pool" and not benign_payload_texts:
-                benign_payload_texts = [_sample_length_matched_text(generated_text_pool, generated_buckets, len(payload_texts[0]), rng)]
-
-        benign_rows: List[Dict[str, Any]] = []
-        covert_rows: List[Dict[str, Any]] = []
-        overlay_cursor = 0
-        for j, carrier in enumerate(carrier_events):
-            base = _normalize_carrier_event(carrier, pair_id, j, role)
-            benign = dict(base)
-            covert = dict(base)
-            carrier_texts = _extract_payload_texts([carrier])
-            carrier_text = carrier_texts[0] if carrier_texts else _sample_length_matched_text(
-                original_benign_text_pool, benign_buckets, 250, rng
+    for pair_index, trace_record in enumerate(trace_records):
+        trace_name = str(trace_record["trace"])
+        carrier_name = str(trace_record["source_template"])
+        session_name = str(trace_record["receiver_session_manifest"])
+        carrier_path = carrier_dir / carrier_name
+        covert_path = covert_dir / trace_name
+        session_path = session_manifest_dir / session_name
+        if not carrier_path.exists() or not covert_path.exists() or not session_path.exists():
+            raise StructuralParityError(
+                f"missing pair input: carrier={carrier_path.exists()}, "
+                f"covert={covert_path.exists()}, session={session_path.exists()}"
             )
 
-            if text_mode == "benign_trace":
-                benign_text = carrier_text
-                covert_text = _sample_length_matched_text(
-                    original_benign_text_pool,
-                    benign_buckets,
-                    len(benign_text),
-                    rng,
-                    forbidden={benign_text},
+        carrier_rows = _load_jsonl(carrier_path)
+        generated_rows = _load_jsonl(covert_path)
+        if len(carrier_rows) != len(generated_rows):
+            raise StructuralParityError(
+                f"event count differs for {trace_name}: {len(carrier_rows)} != {len(generated_rows)}"
+            )
+        for event_index, (carrier, generated) in enumerate(zip(carrier_rows, generated_rows)):
+            if _structural_view(carrier, event_index=event_index) != _structural_view(
+                generated,
+                event_index=event_index,
+            ):
+                raise StructuralParityError(
+                    f"structural mismatch in {trace_name} at event {event_index}"
                 )
-            elif text_mode == "payload_overlay":
-                benign_text = carrier_text
-                covert_text = carrier_text
-                if overlay_cursor < len(payload_texts) and carrier_texts:
-                    covert_text = _payload_slot_text(
-                        payload_texts,
-                        generated_text_pool,
-                        generated_buckets,
-                        overlay_cursor,
-                        rng,
-                        target_len=len(carrier_text),
-                        forbidden={carrier_text},
-                    )
-                    overlay_cursor += 1
-            else:
-                # Diagnostic-only mode: useful to prove semantic-source leakage,
-                # but not appropriate for the main experiment because controls
-                # are sampled from generated/covert text rather than benign traces.
-                covert_text = _payload_slot_text(
-                    payload_texts,
-                    generated_text_pool,
-                    generated_buckets,
-                    j,
-                    rng,
-                    target_len=len(payload_texts[j % len(payload_texts)]) if payload_texts else None,
-                )
-                benign_text = _payload_slot_text(
-                    benign_payload_texts,
-                    generated_text_pool,
-                    generated_buckets,
-                    j,
-                    rng,
-                    target_len=len(covert_text),
-                    forbidden={covert_text},
-                )
-                if abs(len(benign_text) - len(covert_text)) > 200:
-                    benign_text = _sample_length_matched_text(
-                        generated_text_pool, generated_buckets, len(covert_text), rng, forbidden={covert_text}
-                    )
 
-            benign["semantic_text"] = benign_text
-            covert["semantic_text"] = covert_text
-            benign_rows.append(benign)
-            covert_rows.append(covert)
+        try:
+            session, contexts = read_session_manifest(session_path)
+        except SelectionProtocolError as exc:
+            raise StructuralParityError(str(exc)) from exc
+        if session.message_id == "":
+            raise StructuralParityError("session message_id must not be empty")
+        expected_codebook_id = generation.get("codebook_manifest_id")
+        if expected_codebook_id and session.codebook_id != expected_codebook_id:
+            raise StructuralParityError(
+                f"session codebook ID differs from generation summary for {trace_name}"
+            )
+        expected_slots = trace_record.get("payload_slots")
+        if expected_slots is not None and int(expected_slots) != len(contexts):
+            raise StructuralParityError(
+                f"session slot count differs from generation summary for {trace_name}"
+            )
+        scheduled = set(_scheduled_indices(generated_rows, contexts))
+        changed = {
+            index
+            for index, (carrier, generated) in enumerate(zip(carrier_rows, generated_rows))
+            if _normalise_text(_parity_text(carrier)) != _normalise_text(_parity_text(generated))
+        }
+        unexpected = changed - scheduled
+        if unexpected:
+            raise StructuralParityError(
+                f"text changed outside scheduled payload slots in {trace_name}: {sorted(unexpected)}"
+            )
 
-        benign_path = benign_out / f"{pair_id}.jsonl"
-        covert_path = covert_out / f"{pair_id}.jsonl"
-        with benign_path.open("w", encoding="utf-8") as f:
-            for row in benign_rows:
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        with covert_path.open("w", encoding="utf-8") as f:
-            for row in covert_rows:
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
-
-        manifest.append({
-            "pair_id": pair_id,
-            "benign_carrier": str(carrier_path),
-            "covert_reference_file": str(payload_path),
-            "events": len(carrier_events),
-            "source_events": len(source_carrier_events),
-            "semantic_text_source": (
-                "original_benign_traces" if text_mode == "benign_trace"
-                else "actual_payload_overlay" if text_mode == "payload_overlay"
-                else "generated_pool_diagnostic"
-            ),
-            "covert_payload_texts": len(payload_texts),
-            "benign_payload_texts": len(benign_payload_texts),
-        })
+        pair_id = Path(trace_name).stem
+        benign_rows = [
+            _paired_event(
+                carrier,
+                text=_parity_text(carrier),
+                pair_id=pair_id,
+                event_index=event_index,
+                role=role,
+            )
+            for event_index, carrier in enumerate(carrier_rows)
+        ]
+        covert_rows = [
+            _paired_event(
+                carrier,
+                text=_parity_text(generated),
+                pair_id=pair_id,
+                event_index=event_index,
+                role=role,
+            )
+            for event_index, (carrier, generated) in enumerate(zip(carrier_rows, generated_rows))
+        ]
+        output_name = f"{pair_id}.jsonl"
+        _write_jsonl(benign_out / output_name, benign_rows)
+        _write_jsonl(covert_out / output_name, covert_rows)
+        pair_records.append(
+            {
+                "pair_id": pair_id,
+                "carrier": carrier_name,
+                "covert_trace": trace_name,
+                "session_manifest": session_name,
+                "events": len(carrier_rows),
+                "scheduled_payload_slots": len(scheduled),
+                "changed_text_slots": len(changed),
+                "structural_fields_identical": True,
+                "unexpected_text_changes": 0,
+            }
+        )
 
     summary = {
-        "pair_count": pair_count,
-        "benign_input_files": len(benign_files),
-        "covert_input_files": len(covert_files),
-        "benign_out": str(benign_out),
-        "covert_out": str(covert_out),
+        "schema_version": 2,
+        "pair_count": len(pair_records),
+        "carrier_dir": str(carrier_dir.resolve()),
+        "covert_dir": str(covert_dir.resolve()),
+        "generation_summary": str(generation_summary_path.resolve()),
+        "session_manifest_dir": str(session_manifest_dir.resolve()),
+        "benign_out": str(benign_out.resolve()),
+        "covert_out": str(covert_out.resolve()),
         "role": role,
-        "seed": seed,
-        "max_events_per_file": max_events_per_file,
-        "text_mode": text_mode,
-        "original_benign_text_pool_size": len(original_benign_text_pool),
-        "generated_text_pool_size": len(generated_text_pool),
-        "semantic_text_source": (
-            "original_benign_traces" if text_mode == "benign_trace"
-            else "actual_payload_overlay" if text_mode == "payload_overlay"
-            else "generated_pool_diagnostic"
-        ),
-        "note": (
-            "Benign-trace mode samples both sides from original benign trace text; "
-            "payload-overlay mode keeps benign carrier text and overlays only actual covert payload chunks; "
-            "generated-pool mode is diagnostic-only. Structural carrier traces are identical."
-        ),
+        "construction": "exact_final_carrier_pairing",
+        "post_hoc_payload_overlay": False,
+        "structural_validation": "event-for-event exact match",
+        "text_validation": "differences allowed only in scheduled protocol slots",
     }
-    with (out_root / "manifest.json").open("w", encoding="utf-8") as f:
-        json.dump({"summary": summary, "pairs": manifest}, f, indent=2)
+    (out_root / "manifest.json").write_text(
+        json.dumps({"summary": summary, "pairs": pair_records}, indent=2) + "\n",
+        encoding="utf-8",
+    )
     return benign_out, covert_out, summary
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Build structurally paired evaluation inputs")
-    ap.add_argument("--benign-dir", required=True)
-    ap.add_argument("--covert-dir", required=True)
-    ap.add_argument("--out-root", required=True)
-    ap.add_argument("--project-root", default=str(Path(__file__).resolve().parent.parent))
-    ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--max-pairs", type=int, default=None, help="Maximum paired files; 0 means no cap")
-    ap.add_argument("--max-events-per-file", type=int, default=200, help="Maximum carrier events per paired file; 0 means no cap")
-    ap.add_argument("--text-mode", choices=["benign_trace", "generated_pool", "corpus_cover"], default="benign_trace")
-    ap.add_argument("--role", default="sender")
-    args = ap.parse_args()
-    _benign, _covert, summary = build_structural_parity_dataset(
-        args.benign_dir,
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--carrier-dir", type=Path, required=True)
+    parser.add_argument("--covert-dir", type=Path, required=True)
+    parser.add_argument("--generation-summary", type=Path, required=True)
+    parser.add_argument("--session-manifest-dir", type=Path, required=True)
+    parser.add_argument("--out-root", type=Path, required=True)
+    parser.add_argument("--max-pairs", type=int, help="omit for all generated traces")
+    parser.add_argument("--role", default="sender")
+    parser.add_argument("--overwrite", action="store_true")
+    args = parser.parse_args()
+
+    _, _, summary = build_structural_parity_dataset(
+        args.carrier_dir,
         args.covert_dir,
         args.out_root,
-        project_root=args.project_root,
-        seed=args.seed,
-        max_pairs=None if args.max_pairs == 0 else args.max_pairs,
-        max_events_per_file=None if args.max_events_per_file == 0 else args.max_events_per_file,
+        generation_summary_path=args.generation_summary,
+        session_manifest_dir=args.session_manifest_dir,
+        max_pairs=args.max_pairs,
         role=args.role,
-        text_mode=args.text_mode,
+        overwrite=args.overwrite,
     )
     print(json.dumps(summary, indent=2))
 

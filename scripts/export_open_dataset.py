@@ -11,6 +11,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+try:
+    from scripts.validate_research_splits import validate_split_root
+except ImportError:  # Direct execution from scripts/.
+    from validate_research_splits import validate_split_root
+
 
 EVENT_MARKERS = {
     "artifact_ids",
@@ -73,6 +78,16 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--dataset-name", default="DeployStega-Bench")
     parser.add_argument("--format-version", type=int, default=1)
+    parser.add_argument(
+        "--research-validation-report",
+        default="",
+        help="Required for format version 2: successful validate_research_splits.py report",
+    )
+    parser.add_argument(
+        "--decode-manifest",
+        default="",
+        help="Required for format version 2: independent receiver decode result manifest",
+    )
     parser.add_argument("--seed", type=int, default=0, help="Seed for deterministic trace order and optional splits")
     parser.add_argument("--max-traces-per-label", type=int, default=None, help="Optional cap per label for small public/dev releases")
     parser.add_argument("--epoch-origin-unix", type=float, default=0.0, help="Origin used only when input events lack timestamps")
@@ -393,7 +408,7 @@ def _load_parity_to_receiver_key(manifest_path: Path) -> Dict[str, str]:
         if not isinstance(pair, dict):
             continue
         pair_id = pair.get("pair_id")
-        reference = pair.get("covert_reference_file")
+        reference = pair.get("covert_trace") or pair.get("covert_reference_file")
         if not isinstance(pair_id, str) or not isinstance(reference, str):
             continue
         reference_stem = Path(reference).stem
@@ -469,6 +484,46 @@ def _build_receiver_traces(
                 paired_covert_trace_id=trace.trace_id,
                 paired_covert_source_file=trace.source_file,
                 records=records,
+            )
+        )
+    return receiver_traces
+
+
+def _build_v2_decode_receiver_traces(
+    *,
+    traces: Sequence[ExportedTrace],
+    decode_records: Sequence[Dict[str, Any]],
+) -> List[ReceiverTrace]:
+    records_by_pair = {str(record["pair_id"]): record for record in decode_records}
+    covert_by_pair = {
+        Path(trace.source_file).stem: trace for trace in traces if trace.label == "covert"
+    }
+    missing = sorted(set(covert_by_pair) - set(records_by_pair))
+    if missing:
+        raise ValueError(f"decode manifest is missing exported covert pairs: {missing[:10]}")
+
+    receiver_traces: List[ReceiverTrace] = []
+    for pair_id, trace in sorted(covert_by_pair.items()):
+        decode = records_by_pair[pair_id]
+        payload_hash = str(
+            decode.get("observed_payload_sha256") or decode.get("payload_sha256") or ""
+        )
+        record = {
+            "role": "receiver",
+            "verification_passed": decode.get("decode_success") is True,
+            "payload_chunks": int(decode.get("payload_slots") or 0),
+            "decoded_secret_sha256": payload_hash,
+            "decoded_secret_length": int(decode.get("useful_payload_bits") or 0) // 8,
+            "paired_covert_trace_id": trace.trace_id,
+            "paired_covert_source_file": trace.source_file,
+        }
+        receiver_traces.append(
+            ReceiverTrace(
+                trace_id=trace.trace_id,
+                source_file="independent_decode_manifest",
+                paired_covert_trace_id=trace.trace_id,
+                paired_covert_source_file=trace.source_file,
+                records=[record],
             )
         )
     return receiver_traces
@@ -732,12 +787,55 @@ def export_open_dataset(args: argparse.Namespace) -> Dict[str, Any]:
     benign_dir = Path(args.benign_dir).resolve()
     covert_dir = Path(args.covert_dir).resolve()
     out_dir = Path(args.out_dir).resolve()
+    if out_dir.exists() and any(out_dir.iterdir()):
+        raise ValueError(
+            f"release directory is not empty: {out_dir}; publish a new version instead of overwriting"
+        )
     receiver_dir = Path(args.receiver_dir).resolve() if args.receiver_dir else None
     structural_parity_manifest = (
         Path(args.structural_parity_manifest).resolve()
         if args.structural_parity_manifest
         else None
     )
+    research_validation_report = (
+        Path(getattr(args, "research_validation_report", "")).resolve()
+        if getattr(args, "research_validation_report", "")
+        else None
+    )
+    decode_manifest = (
+        Path(getattr(args, "decode_manifest", "")).resolve()
+        if getattr(args, "decode_manifest", "")
+        else None
+    )
+    decodes: Dict[str, Any] = {}
+    if args.format_version >= 2:
+        if research_validation_report is None or decode_manifest is None or structural_parity_manifest is None:
+            raise ValueError(
+                "format version 2 requires --research-validation-report, --decode-manifest, "
+                "and --structural-parity-manifest"
+            )
+        if receiver_dir is not None:
+            raise ValueError(
+                "format version 2 derives public receiver summaries from --decode-manifest; "
+                "do not pass raw receiver telemetry with --receiver-dir"
+            )
+        validation = json.loads(research_validation_report.read_text(encoding="utf-8"))
+        if validation.get("status") != "valid":
+            raise ValueError("research validation report is not valid")
+        split_root = Path(str(validation.get("split_root") or ""))
+        fresh_validation = validate_split_root(split_root)
+        for key in ("split_manifest_sha256", "codebook_pool_sha256"):
+            if validation.get(key) != fresh_validation.get(key):
+                raise ValueError(f"research validation report is stale for {key}")
+        decodes = json.loads(decode_manifest.read_text(encoding="utf-8"))
+        if decodes.get("total", 0) < 1 or decodes.get("successful") != decodes.get("total"):
+            raise ValueError("format version 2 requires successful independent decoding for every trace")
+        parity = json.loads(structural_parity_manifest.read_text(encoding="utf-8"))
+        parity_summary = parity.get("summary") if isinstance(parity, dict) else None
+        if not isinstance(parity_summary, dict):
+            raise ValueError("format version 2 structural parity manifest has no summary")
+        if parity_summary.get("post_hoc_payload_overlay") is not False:
+            raise ValueError("format version 2 forbids post-hoc payload overlay")
 
     traces, timestamp_synthesized_by_label = _build_traces(
         benign_dir=benign_dir,
@@ -753,20 +851,60 @@ def export_open_dataset(args: argparse.Namespace) -> Dict[str, Any]:
     rng = random.Random(args.seed)
     rng.shuffle(traces)
     split_assignments = _assign_splits(traces, _parse_split_fracs(args.split_fracs), args.seed)
-    receiver_traces = _build_receiver_traces(
-        traces=traces,
-        receiver_dir=receiver_dir,
-        receiver_glob=args.receiver_glob,
-        structural_parity_manifest=structural_parity_manifest,
-    )
-    if receiver_dir is not None and not receiver_traces:
-        raise ValueError(f"No receiver records could be paired from {receiver_dir}")
+    if args.format_version >= 2:
+        decode_records = decodes.get("records")
+        if not isinstance(decode_records, list) or not decode_records:
+            raise ValueError("format version 2 decode manifest contains no records")
+        receiver_traces = _build_v2_decode_receiver_traces(
+            traces=traces,
+            decode_records=decode_records,
+        )
+        parity_pair_ids = {
+            str(pair["pair_id"])
+            for pair in parity.get("pairs", [])
+            if isinstance(pair, dict) and pair.get("pair_id") is not None
+        }
+        covert_pair_ids = {
+            Path(trace.source_file).stem for trace in traces if trace.label == "covert"
+        }
+        if not covert_pair_ids <= parity_pair_ids:
+            raise ValueError("structural parity manifest does not cover every exported covert trace")
+    else:
+        receiver_traces = _build_receiver_traces(
+            traces=traces,
+            receiver_dir=receiver_dir,
+            receiver_glob=args.receiver_glob,
+            structural_parity_manifest=structural_parity_manifest,
+        )
+        if receiver_dir is not None and not receiver_traces:
+            raise ValueError(f"No receiver records could be paired from {receiver_dir}")
 
+    public_paths = args.format_version >= 2
     source_args = {
-        "benign_dir": str(benign_dir),
-        "covert_dir": str(covert_dir),
-        **({"receiver_dir": str(receiver_dir)} if receiver_dir is not None else {}),
-        **({"structural_parity_manifest": str(structural_parity_manifest)} if structural_parity_manifest is not None else {}),
+        "benign_dir": benign_dir.name if public_paths else str(benign_dir),
+        "covert_dir": covert_dir.name if public_paths else str(covert_dir),
+        **(
+            {"receiver_dir": receiver_dir.name if public_paths else str(receiver_dir)}
+            if receiver_dir is not None
+            else {}
+        ),
+        **(
+            {
+                "structural_parity_manifest": (
+                    structural_parity_manifest.name
+                    if public_paths
+                    else str(structural_parity_manifest)
+                )
+            }
+            if structural_parity_manifest is not None
+            else {}
+        ),
+        **(
+            {"research_validation_report": research_validation_report.name}
+            if research_validation_report is not None
+            else {}
+        ),
+        **({"decode_manifest": decode_manifest.name} if decode_manifest is not None else {}),
         "trace_glob": args.trace_glob,
         "receiver_glob": args.receiver_glob,
         "max_traces_per_label": args.max_traces_per_label,

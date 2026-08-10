@@ -52,7 +52,6 @@ from build_structural_parity_dataset import build_structural_parity_dataset
 
 
 DEFAULT_PARITY_MAX_PAIRS = 500
-DEFAULT_PARITY_EVENTS_PER_FILE = 200
 
 
 # ----------------------------------------------------------------------
@@ -134,6 +133,25 @@ def parse_args() -> argparse.Namespace:
         help="Smoothing used in log((TPR+s)/(FPR+s))",
     )
     parser.add_argument(
+        "--preclassifier-normalization",
+        choices=["raw", "drop_lm", "drop_lm_length"],
+        default="raw",
+        help="Prespecified observer view applied identically to every ablation",
+    )
+    parser.add_argument(
+        "--allow-schema-mismatch",
+        action="store_true",
+        help="Legacy diagnostic only; primary experiments must leave this disabled",
+    )
+    parser.add_argument(
+        "--semantic-lm-revision",
+        help="Immutable 40-character LM commit required by raw semantic/cross views",
+    )
+    parser.add_argument(
+        "--semantic-embedding-revision",
+        help="Immutable 40-character embedding-model commit required by raw/drop_lm views",
+    )
+    parser.add_argument(
         "--include-bert",
         action="store_true",
         help="Also run BERT semantic detector ablations",
@@ -168,6 +186,15 @@ def parse_args() -> argparse.Namespace:
         help="Maximum BERT token length",
     )
     parser.add_argument(
+        "--bert-model-name",
+        default="google-bert/bert-base-uncased",
+        help="Exact Hugging Face model identifier for BERT evaluations",
+    )
+    parser.add_argument(
+        "--bert-model-revision",
+        help="Required immutable Hugging Face commit hash with --include-bert",
+    )
+    parser.add_argument(
         "--no-structural-parity",
         dest="no_structural_parity",
         action="store_true",
@@ -183,9 +210,17 @@ def parse_args() -> argparse.Namespace:
         dest="no_structural_parity",
         action="store_false",
         help=(
-            "Explicitly enable diagnostic paired structural-parity inputs. Do not use "
-            "for the primary semantic result unless the text-mode has been reviewed."
+            "Build exact pairs from the final held-out carrier, generated trace, and "
+            "protocol-v2 session manifest."
         ),
+    )
+    parser.add_argument(
+        "--generation-summary",
+        help="Protocol-v2 generation_summary.json; required with --structural-parity",
+    )
+    parser.add_argument(
+        "--session-manifest-dir",
+        help="Protocol-v2 receiver_session_manifests directory; required with --structural-parity",
     )
     parser.add_argument(
         "--parity-max-pairs",
@@ -197,34 +232,21 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
-        "--parity-events-per-file",
-        type=int,
-        default=DEFAULT_PARITY_EVENTS_PER_FILE,
-        help=(
-            "Cap on carrier events per paired file. Default preserves structural parity "
-            "while preventing semantic extractors from running for days; set to 0 for no cap."
-        ),
-    )
-    parser.add_argument(
         "--configs",
         type=str,
         default="",
         help="Optional comma-separated ablation config names to run.",
     )
     parser.add_argument(
-        "--parity-text-mode",
-        choices=["benign_trace", "generated_pool", "payload_overlay", "corpus_cover"],
-        default="benign_trace",
-        help=(
-            "Semantic text source for parity inputs. benign_trace keeps text from benign "
-            "carrier traces when available; payload_overlay overlays actual covert payload chunks; generated_pool is diagnostic-only."
-        ),
-    )
-    parser.add_argument(
         "--parity-role",
         type=str,
         default="sender",
         help="Role label assigned to both benign and covert paired carrier events.",
+    )
+    parser.add_argument(
+        "--overwrite-parity",
+        action="store_true",
+        help="Replace an existing structural_parity_inputs directory",
     )
     return parser.parse_args()
 
@@ -321,9 +343,15 @@ def make_eval_args(
         bert_epochs=args.bert_epochs,
         bert_batch_size=args.bert_batch_size,
         bert_max_length=args.bert_max_length,
+        bert_model_name=args.bert_model_name,
+        bert_model_revision=args.bert_model_revision,
         user_key=args.user_key,
         group_key=args.group_key,
         epsilon_smoothing=args.epsilon_smoothing,
+        preclassifier_normalization=args.preclassifier_normalization,
+        allow_schema_mismatch=args.allow_schema_mismatch,
+        semantic_lm_revision=args.semantic_lm_revision,
+        semantic_embedding_revision=args.semantic_embedding_revision,
     )
 
 
@@ -442,19 +470,21 @@ def main() -> None:
     original_inputs = {"benign_dir": args.benign_dir, "covert_dir": args.covert_dir}
     structural_parity_summary = None
     if not args.no_structural_parity:
+        if not args.generation_summary or not args.session_manifest_dir:
+            raise ValueError(
+                "--structural-parity requires --generation-summary and --session-manifest-dir"
+            )
         parity_root = output_root / "structural_parity_inputs"
         parity_pair_cap = None if args.parity_max_pairs == 0 else args.parity_max_pairs
-        parity_event_cap = None if args.parity_events_per_file == 0 else args.parity_events_per_file
         parity_benign, parity_covert, structural_parity_summary = build_structural_parity_dataset(
             args.benign_dir,
             args.covert_dir,
             parity_root,
-            project_root=PROJECT_ROOT,
-            seed=args.seed,
+            generation_summary_path=args.generation_summary,
+            session_manifest_dir=args.session_manifest_dir,
             max_pairs=parity_pair_cap,
-            max_events_per_file=parity_event_cap,
             role=args.parity_role,
-            text_mode=args.parity_text_mode,
+            overwrite=args.overwrite_parity,
         )
         args.benign_dir = str(parity_benign)
         args.covert_dir = str(parity_covert)
@@ -464,9 +494,8 @@ def main() -> None:
         print(f"Parity benign dir  : {args.benign_dir}")
         print(f"Parity covert dir  : {args.covert_dir}")
         print(f"Paired files       : {structural_parity_summary['pair_count']}")
-        print(f"Events per file cap: {structural_parity_summary.get('max_events_per_file')}")
-        print(f"Parity text mode  : {structural_parity_summary.get('text_mode')}")
-        print(f"Generated text pool: {structural_parity_summary.get('generated_text_pool_size')}")
+        print(f"Construction      : {structural_parity_summary.get('construction')}")
+        print(f"Post-hoc overlay  : {structural_parity_summary.get('post_hoc_payload_overlay')}")
 
     run_args = vars(args).copy()
     run_args["original_inputs"] = original_inputs

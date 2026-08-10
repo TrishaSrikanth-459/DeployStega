@@ -1,0 +1,213 @@
+name: remote research - zero cost guarded
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Evidence lane
+        type: choice
+        required: true
+        default: audit
+        options: [audit, historical_smoke, historical_full, matched, capacity]
+      manifest:
+        description: Tracked matrix/capacity manifest (matched/capacity only)
+        type: string
+        required: false
+      seeds:
+        description: Frozen comma-separated detector seeds
+        type: string
+        required: true
+        default: "42,43,44,45,46"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploystega-remote-research-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LM_REVISION: 607a30d783dfa663caf39e06633721c8d4cfcd7e
+  EMBEDDING_REVISION: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+  TOKENIZERS_PARALLELISM: "false"
+  HF_HUB_DISABLE_TELEMETRY: "1"
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Audit immutable inputs and claim gates
+        env:
+          MODE: ${{ inputs.mode }}
+          MANIFEST: ${{ inputs.manifest }}
+        run: |
+          args=(--mode "$MODE" --output "$RUNNER_TEMP/input-audit.json")
+          if [[ -n "$MANIFEST" ]]; then args+=(--manifest "$MANIFEST"); fi
+          python scripts/audit_remote_research_inputs.py "${args[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: input-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}/input-audit.json
+          retention-days: 7
+
+  smoke:
+    if: inputs.mode == 'historical_smoke'
+    needs: audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
+        with:
+          version: "0.8.10"
+          enable-cache: true
+      - run: uv pip install --system -r requirements-remote.lock --torch-backend cpu
+      - run: python -m pytest
+      - name: Precompute pinned semantic transforms
+        run: |
+          mkdir -p "$RUNNER_TEMP/cache" "$RUNNER_TEMP/results"
+          python scripts/precompute_semantic_cache.py \
+            --input-dir datasets/deploystega_bench_public_20260606/benign_traces \
+            --input-dir datasets/deploystega_bench_public_20260606/covert_traces \
+            --max-files-per-directory 25 \
+            --cache "$RUNNER_TEMP/cache/smoke.sqlite3" \
+            --report "$RUNNER_TEMP/results/precompute.json" \
+            --semantic-lm-revision "$LM_REVISION" \
+            --semantic-embedding-revision "$EMBEDDING_REVISION"
+      - name: Run repaired end-to-end smoke evaluation
+        run: |
+          python scripts/run_historical_benchmark.py \
+            --benign-dir datasets/deploystega_bench_public_20260606/benign_traces \
+            --covert-dir datasets/deploystega_bench_public_20260606/covert_traces \
+            --output-root "$RUNNER_TEMP/results/evaluation" \
+            --observer-views raw,drop_lm_length \
+            --seeds 42 \
+            --max-files-per-class 25 \
+            --minimum-test-groups 100 \
+            --semantic-cache-path "$RUNNER_TEMP/cache/smoke.sqlite3" \
+            --semantic-lm-revision "$LM_REVISION" \
+            --semantic-embedding-revision "$EMBEDDING_REVISION"
+      - name: Write provenance
+        run: |
+          python scripts/audit_remote_research_inputs.py --mode historical_smoke --output "$RUNNER_TEMP/results/input-audit.json"
+          python scripts/write_remote_run_provenance.py \
+            --mode historical_smoke \
+            --result-root "$RUNNER_TEMP/results" \
+            --audit-report "$RUNNER_TEMP/results/input-audit.json" \
+            --output "$RUNNER_TEMP/results/provenance.json" \
+            --semantic-lm-revision "$LM_REVISION" \
+            --semantic-embedding-revision "$EMBEDDING_REVISION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: historical-smoke-results-${{ github.run_id }}
+          path: ${{ runner.temp }}/results
+          retention-days: 7
+          compression-level: 9
+
+  precompute-full:
+    if: inputs.mode == 'historical_full' || inputs.mode == 'matched' || inputs.mode == 'capacity'
+    needs: audit
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
+        with:
+          version: "0.8.10"
+          enable-cache: true
+      - run: uv pip install --system -r requirements-remote.lock --torch-backend cpu
+      - name: Precompute semantic shard
+        env:
+          MODE: ${{ inputs.mode }}
+          MANIFEST: ${{ inputs.manifest }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/cache"
+          source_args=(--input-dir datasets/deploystega_bench_public_20260606/benign_traces --input-dir datasets/deploystega_bench_public_20260606/covert_traces)
+          if [[ "$MODE" == matched ]]; then source_args=(--matrix "$MANIFEST"); fi
+          if [[ "$MODE" == capacity ]]; then source_args=(--capacity-manifest "$MANIFEST"); fi
+          python scripts/precompute_semantic_cache.py "${source_args[@]}" \
+            --shard-index "$SHARD" --shard-count 8 \
+            --cache "$RUNNER_TEMP/cache/shard_${SHARD}.sqlite3" \
+            --report "$RUNNER_TEMP/cache/shard_${SHARD}.json" \
+            --semantic-lm-revision "$LM_REVISION" \
+            --semantic-embedding-revision "$EMBEDDING_REVISION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: semantic-shard-${{ matrix.shard }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/cache
+          retention-days: 1
+          compression-level: 6
+
+  evaluate-full:
+    if: inputs.mode == 'historical_full' || inputs.mode == 'matched' || inputs.mode == 'capacity'
+    needs: [audit, precompute-full]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
+        with:
+          version: "0.8.10"
+          enable-cache: true
+      - run: uv pip install --system -r requirements-remote.lock --torch-backend cpu
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: semantic-shard-*-${{ github.run_id }}
+          path: ${{ runner.temp }}/shards
+          merge-multiple: true
+      - name: Merge immutable semantic checkpoints
+        run: |
+          args=()
+          while IFS= read -r file; do args+=(--input "$file"); done < <(find "$RUNNER_TEMP/shards" -name 'shard_*.sqlite3' -type f | sort)
+          python scripts/semantic_disk_cache.py merge "${args[@]}" --output "$RUNNER_TEMP/semantic.sqlite3"
+      - name: Run requested evidence lane
+        env:
+          MODE: ${{ inputs.mode }}
+          MANIFEST: ${{ inputs.manifest }}
+          SEEDS: ${{ inputs.seeds }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          common=(--semantic-lm-revision "$LM_REVISION" --semantic-embedding-revision "$EMBEDDING_REVISION" --semantic-cache-path "$RUNNER_TEMP/semantic.sqlite3" --seeds "$SEEDS")
+          if [[ "$MODE" == historical_full ]]; then
+            python scripts/run_historical_benchmark.py --benign-dir datasets/deploystega_bench_public_20260606/benign_traces --covert-dir datasets/deploystega_bench_public_20260606/covert_traces --output-root "$RUNNER_TEMP/results/evaluation" --observer-views raw,drop_lm_length "${common[@]}"
+          elif [[ "$MODE" == matched ]]; then
+            python scripts/run_matched_baselines.py --matrix "$MANIFEST" --output-root "$RUNNER_TEMP/results/evaluation" "${common[@]}"
+          else
+            python scripts/run_capacity_matrix.py --capacity-manifest "$MANIFEST" --output-root "$RUNNER_TEMP/results/evaluation" "${common[@]}"
+          fi
+      - name: Bind provenance
+        env:
+          MODE: ${{ inputs.mode }}
+          MANIFEST: ${{ inputs.manifest }}
+        run: |
+          audit_args=(--mode "$MODE" --output "$RUNNER_TEMP/results/input-audit.json")
+          if [[ -n "$MANIFEST" ]]; then audit_args+=(--manifest "$MANIFEST"); fi
+          python scripts/audit_remote_research_inputs.py "${audit_args[@]}"
+          python scripts/write_remote_run_provenance.py --mode "$MODE" --result-root "$RUNNER_TEMP/results" --audit-report "$RUNNER_TEMP/results/input-audit.json" --output "$RUNNER_TEMP/results/provenance.json" --semantic-lm-revision "$LM_REVISION" --semantic-embedding-revision "$EMBEDDING_REVISION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ${{ inputs.mode }}-results-${{ github.run_id }}
+          path: ${{ runner.temp }}/results
+          retention-days: 7
+          compression-level: 9

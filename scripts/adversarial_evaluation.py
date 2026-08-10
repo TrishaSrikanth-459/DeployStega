@@ -54,7 +54,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import auc, roc_curve
+from sklearn.metrics import average_precision_score, auc, roc_curve
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -71,15 +71,15 @@ except Exception:
 try:
     import torch
     from torch.utils.data import Dataset, DataLoader
-    from transformers import BertTokenizer, BertForSequenceClassification
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
     HAS_BERT = True
 except Exception:
     torch = None
     Dataset = object
     DataLoader = None
-    BertTokenizer = None
-    BertForSequenceClassification = None
+    AutoTokenizer = None
+    AutoModelForSequenceClassification = None
     HAS_BERT = False
 
 from dataset.routing_trace_record import RoutingTraceRecord
@@ -100,6 +100,7 @@ from features.routing.shared_access_topology import SharedAccessTopologyFeatureE
 from features.extractor import FeatureExtractor
 from features.pipeline import FeatureExtractionPipeline
 from scripts.experiment_context import load_experiment_context
+from scripts.semantic_disk_cache import SemanticCacheRecord, SemanticDiskCache
 
 
 NUMERIC_STAT_COUNT = 12
@@ -110,6 +111,37 @@ NUMERIC_STAT_NAMES = ("count", "mean", "std", "min", "max", "p1", "p5", "p25", "
 # these alone, regardless of semantics. The ablation re-runs without them to report
 # the residual (genuinely semantic) detectability.
 LENGTH_FEATURE_PATTERNS = ("mean_chars", "std_chars", "ntoks", "num_texts", "num_types", "pair_count")
+
+# Only these raw fields can affect engineered features. Group identifiers are
+# read separately for split assignment and are never copied into feature
+# records. Everything else is reported as discarded input metadata.
+FEATURE_INPUT_ALLOWED_FIELDS = {
+    "role",
+    "epoch",
+    "artifact_class",
+    "artifactClass",
+    "identifier",
+    "url",
+    "timestamp",
+    "action",
+    "action_type",
+    "actionType",
+    "semantic_text",
+}
+BERT_FEATURE_INPUT_ALLOWED_FIELDS = {
+    "semantic_text",
+    "text",
+    "body",
+    "message",
+    "content",
+    "title",
+    "artifact_class",
+    "artifactClass",
+    "action",
+    "action_type",
+    "event_type",
+    "type",
+}
 
 
 def normalize_semantic_text_for_detection(text: Any) -> str:
@@ -165,10 +197,19 @@ SEMANTIC_MODULE = load_semantic_module()
 # ----------------------------------------------------------------------
 # Semantic extractor wrapper around semantic_reference/features.py
 # ----------------------------------------------------------------------
-_SEMANTIC_PPL_CACHE: Dict[str, float] = {}
-_SEMANTIC_NTOK_CACHE: Dict[str, int] = {}
-_SEMANTIC_KL_CACHE: Dict[str, float] = {}
-_SEMANTIC_EMB_CACHE: Dict[str, np.ndarray] = {}
+_SEMANTIC_PPL_CACHE: Dict[Tuple[str, str], float] = {}
+_SEMANTIC_NTOK_CACHE: Dict[Tuple[str, str], int] = {}
+_SEMANTIC_KL_CACHE: Dict[Tuple[str, str], float] = {}
+_SEMANTIC_EMB_CACHE: Dict[Tuple[str, str], np.ndarray] = {}
+
+
+def require_immutable_model_revision(value: str, label: str) -> str:
+    revision = str(value or "").strip()
+    if len(revision) != 40 or any(
+        character not in "0123456789abcdef" for character in revision.casefold()
+    ):
+        raise ValueError(f"{label} must be an exact 40-character model commit")
+    return revision
 
 
 class SemanticFeatureExtractor(FeatureExtractor):
@@ -177,17 +218,61 @@ class SemanticFeatureExtractor(FeatureExtractor):
     using the functions in semantic_reference/features.py.
     """
 
-    __slots__ = ("_cfg", "_ppl_cache", "_ntok_cache", "_kl_cache", "_emb_cache")
+    __slots__ = (
+        "_cfg",
+        "_ppl_cache",
+        "_ntok_cache",
+        "_kl_cache",
+        "_emb_cache",
+        "_cache_namespace",
+        "_normalization_mode",
+        "_disk_cache",
+    )
 
-    def __init__(self):
+    def __init__(
+        self,
+        normalization_mode: str = "raw",
+        *,
+        lm_revision: str = "",
+        embedding_revision: str = "",
+        semantic_cache_path: str = "",
+    ):
         cfg = SEMANTIC_MODULE.Config()
         # Keep runtime somewhat sane for dataset-level extraction.
         cfg.pair_samples_per_type = min(getattr(cfg, "pair_samples_per_type", 100000), 2000)
+        cfg.lm_revision = (
+            require_immutable_model_revision(lm_revision, "semantic LM revision")
+            if normalization_mode == "raw"
+            else None
+        )
+        cfg.emb_revision = (
+            require_immutable_model_revision(
+                embedding_revision,
+                "semantic embedding revision",
+            )
+            if normalization_mode in {"raw", "drop_lm"}
+            else None
+        )
         self._cfg = cfg
         self._ppl_cache = _SEMANTIC_PPL_CACHE
         self._ntok_cache = _SEMANTIC_NTOK_CACHE
         self._kl_cache = _SEMANTIC_KL_CACHE
         self._emb_cache = _SEMANTIC_EMB_CACHE
+        self._cache_namespace = "|".join(
+            (
+                normalization_mode,
+                cfg.lm_name,
+                str(cfg.lm_revision or "none"),
+                cfg.emb_name,
+                str(cfg.emb_revision or "none"),
+            )
+        )
+        self._normalization_mode = normalization_mode
+        self._disk_cache = (
+            SemanticDiskCache(Path(semantic_cache_path))
+            if semantic_cache_path
+            else None
+        )
 
     @property
     def name(self) -> str:
@@ -205,7 +290,16 @@ class SemanticFeatureExtractor(FeatureExtractor):
                 if len(text) > self._cfg.max_chars:
                     text = text[: self._cfg.max_chars]
 
-                semantic_type = event.semantic_type or event.action_type or "unknown"
+                # Never trust source-supplied semantic type tags.  Earlier NLS
+                # traces used the literal value ``NLS_HuffmanGPT2`` here, which
+                # made encoder identity a direct feature.  Artifact class is the
+                # first stable artifact ID inserted by routing conversion.
+                artifact_class = (
+                    str(event.artifact_ids[0])
+                    if event.artifact_ids
+                    else "unknown"
+                )
+                semantic_type = f"{artifact_class}:{event.action_type or 'unknown'}"
                 rows.append(
                     {
                         "id": f"{trace_idx}:{event_idx}",
@@ -261,51 +355,150 @@ class SemanticFeatureExtractor(FeatureExtractor):
             vec /= norm
         return vec
 
+    def _cache_key(self, text: str) -> Tuple[str, str]:
+        return self._cache_namespace, text
+
+    def close(self) -> None:
+        if self._disk_cache is not None:
+            self._disk_cache.close()
+            self._disk_cache = None
+
     def _cached_semantic_arrays(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         texts = df["text"].tolist()
         unique_texts = list(dict.fromkeys(texts))
 
-        skip_lm = os.environ.get("STEGO_PRECLASSIFIER_NORMALIZATION", "").strip().lower() == "drop_lm_length"
+        if self._disk_cache is not None:
+            for text, record in self._disk_cache.load_many(
+                self._cache_namespace,
+                unique_texts,
+            ).items():
+                key = self._cache_key(text)
+                if record.ppl is not None:
+                    self._ppl_cache[key] = record.ppl
+                if record.ntok is not None:
+                    self._ntok_cache[key] = record.ntok
+                if record.kl is not None:
+                    self._kl_cache[key] = record.kl
+                if record.embedding is not None:
+                    self._emb_cache[key] = record.embedding
+
+        skip_lm = self._normalization_mode in {"drop_lm", "drop_lm_length"}
         if skip_lm:
             for text in unique_texts:
-                self._ppl_cache.setdefault(text, 0.0)
-                self._ntok_cache.setdefault(text, 0)
-                self._kl_cache.setdefault(text, 0.0)
+                key = self._cache_key(text)
+                self._ppl_cache.setdefault(key, 0.0)
+                self._ntok_cache.setdefault(key, 0)
+                self._kl_cache.setdefault(key, 0.0)
         else:
-            missing_lm = [text for text in unique_texts if text not in self._ppl_cache or text not in self._ntok_cache]
+            missing_lm = sorted(
+                (
+                    text
+                    for text in unique_texts
+                    if self._cache_key(text) not in self._ppl_cache
+                    or self._cache_key(text) not in self._ntok_cache
+                ),
+                key=len,
+            )
             if missing_lm:
                 missing_df = pd.DataFrame({"id": [f"cache:{i}" for i in range(len(missing_lm))], "type": "cached", "text": missing_lm})
                 ppls, ntoks = SEMANTIC_MODULE.compute_ppl(missing_df, self._cfg)
                 for text, ppl, ntok in zip(missing_lm, ppls, ntoks):
-                    self._ppl_cache[text] = float(ppl)
-                    self._ntok_cache[text] = int(ntok)
+                    key = self._cache_key(text)
+                    self._ppl_cache[key] = float(ppl)
+                    self._ntok_cache[key] = int(ntok)
+                if self._disk_cache is not None:
+                    self._disk_cache.upsert_many(
+                        self._cache_namespace,
+                        {
+                            text: SemanticCacheRecord(ppl=float(ppl), ntok=int(ntok))
+                            for text, ppl, ntok in zip(missing_lm, ppls, ntoks)
+                        },
+                    )
 
-            missing_kl = [text for text in unique_texts if text not in self._kl_cache]
+            missing_kl = sorted(
+                (
+                    text
+                    for text in unique_texts
+                    if self._cache_key(text) not in self._kl_cache
+                ),
+                key=len,
+            )
             if missing_kl:
                 missing_df = pd.DataFrame({"id": [f"cache:{i}" for i in range(len(missing_kl))], "type": "cached", "text": missing_kl})
                 kls = SEMANTIC_MODULE.compute_kl(missing_df, self._cfg)
                 for text, kl in zip(missing_kl, kls):
-                    self._kl_cache[text] = float(kl)
+                    self._kl_cache[self._cache_key(text)] = float(kl)
+                if self._disk_cache is not None:
+                    self._disk_cache.upsert_many(
+                        self._cache_namespace,
+                        {
+                            text: SemanticCacheRecord(kl=float(kl))
+                            for text, kl in zip(missing_kl, kls)
+                        },
+                    )
 
-        missing_emb = [text for text in unique_texts if text not in self._emb_cache]
+        missing_emb = sorted(
+            (
+                text
+                for text in unique_texts
+                if self._cache_key(text) not in self._emb_cache
+            ),
+            key=len,
+        )
         if missing_emb:
-            if skip_lm:
+            if self._normalization_mode == "drop_lm_length":
                 # In normalized mode, raw LM/length features are dropped before
                 # training. Use a fast lexical semantic sketch for retained pair
                 # distance features instead of spending hours on per-file encodes.
                 for text in missing_emb:
-                    self._emb_cache[text] = self._fast_hash_embedding(text)
+                    self._emb_cache[self._cache_key(text)] = self._fast_hash_embedding(text)
             else:
                 missing_df = pd.DataFrame({"id": [f"cache:{i}" for i in range(len(missing_emb))], "type": "cached", "text": missing_emb})
                 embs = SEMANTIC_MODULE.compute_embeddings(missing_df, self._cfg)
                 for text, emb in zip(missing_emb, embs):
-                    self._emb_cache[text] = np.asarray(emb, dtype=np.float32)
+                    self._emb_cache[self._cache_key(text)] = np.asarray(emb, dtype=np.float32)
+                if self._disk_cache is not None:
+                    self._disk_cache.upsert_many(
+                        self._cache_namespace,
+                        {
+                            text: SemanticCacheRecord(
+                                embedding=np.asarray(emb, dtype=np.float32)
+                            )
+                            for text, emb in zip(missing_emb, embs)
+                        },
+                    )
 
-        ppls = np.array([self._ppl_cache[text] for text in texts], dtype=np.float64)
-        ntoks = np.array([self._ntok_cache[text] for text in texts], dtype=np.int32)
-        kls = np.array([self._kl_cache[text] for text in texts], dtype=np.float64)
-        embs = np.vstack([self._emb_cache[text] for text in texts]).astype(np.float32)
+        keys = [self._cache_key(text) for text in texts]
+        ppls = np.array([self._ppl_cache[key] for key in keys], dtype=np.float64)
+        ntoks = np.array([self._ntok_cache[key] for key in keys], dtype=np.int32)
+        kls = np.array([self._kl_cache[key] for key in keys], dtype=np.float64)
+        embs = np.vstack([self._emb_cache[key] for key in keys]).astype(np.float32)
         return ppls, ntoks, kls, embs
+
+    def prewarm_texts(self, texts: Iterable[str]) -> int:
+        """Populate model-backed caches in one batch before per-trace extraction."""
+        canonical_texts: List[str] = []
+        for value in texts:
+            text = str(value or "").replace("\x00", "").strip()
+            if not text:
+                continue
+            if len(text) > self._cfg.max_chars:
+                text = text[: self._cfg.max_chars]
+            canonical_texts.append(text)
+
+        unique_texts = list(dict.fromkeys(canonical_texts))
+        if not unique_texts:
+            return 0
+
+        prewarm_df = pd.DataFrame(
+            {
+                "id": [f"prewarm:{i}" for i in range(len(unique_texts))],
+                "type": "prewarm",
+                "text": unique_texts,
+            }
+        )
+        self._cached_semantic_arrays(prewarm_df)
+        return len(unique_texts)
 
     def extract(self, dataset: BenignDataset) -> Tuple[Any, ...]:
         df = self._dataset_to_dataframe(dataset)
@@ -480,6 +673,15 @@ def parse_args() -> argparse.Namespace:
         help="Maximum BERT token length",
     )
     parser.add_argument(
+        "--bert-model-name",
+        default="google-bert/bert-base-uncased",
+        help="Exact Hugging Face model identifier for BERT evaluations",
+    )
+    parser.add_argument(
+        "--bert-model-revision",
+        help="Required immutable Hugging Face commit hash when --classifier bert is used",
+    )
+    parser.add_argument(
         "--user-key",
         type=str,
         default="role",
@@ -496,6 +698,38 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=1e-6,
         help="Smoothing for finite epsilon estimates",
+    )
+    parser.add_argument(
+        "--preclassifier-normalization",
+        choices=["raw", "drop_lm", "drop_lm_length"],
+        default="raw",
+        help=(
+            "Prespecified observer view. 'raw' retains platform-visible length/LM "
+            "features; controlled views drop the named feature families."
+        ),
+    )
+    parser.add_argument(
+        "--semantic-lm-revision",
+        help="Immutable Hugging Face commit for the semantic LM (required by raw semantic views)",
+    )
+    parser.add_argument(
+        "--semantic-embedding-revision",
+        help="Immutable Hugging Face commit for the sentence embedding model",
+    )
+    parser.add_argument(
+        "--semantic-cache-path",
+        default="",
+        help="Optional SQLite cache for deterministic semantic transforms",
+    )
+    parser.add_argument(
+        "--max-files-per-class",
+        type=int,
+        help="Diagnostic/smoke limit applied deterministically within each class",
+    )
+    parser.add_argument(
+        "--allow-schema-mismatch",
+        action="store_true",
+        help="Legacy diagnostic only: allow class-specific feature schemas",
     )
     return parser.parse_args()
 
@@ -690,10 +924,49 @@ def labels_from_entries(entries: Sequence[FileEntry]) -> np.ndarray:
     return np.array([e.label for e in entries], dtype=int)
 
 
+def input_sanitization_report(
+    entries: Sequence[FileEntry],
+    *,
+    allowed_fields: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    allowed = set(allowed_fields or FEATURE_INPUT_ALLOWED_FIELDS)
+    observed: Dict[str, int] = defaultdict(int)
+    discarded: Dict[str, int] = defaultdict(int)
+    for entry in entries:
+        with entry.path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                value = json.loads(line)
+                if not isinstance(value, dict):
+                    continue
+                events = value.get("events") if isinstance(value.get("events"), list) else [value]
+                for event in events:
+                    if not isinstance(event, dict):
+                        continue
+                    for key in event:
+                        observed[key] += 1
+                        if key not in allowed:
+                            discarded[key] += 1
+    return {
+        "policy": "explicit_allowlist",
+        "allowed_fields": sorted(allowed),
+        "observed_field_counts": dict(sorted(observed.items())),
+        "discarded_field_counts": dict(sorted(discarded.items())),
+    }
+
+
 # ----------------------------------------------------------------------
 # Engineered feature extraction
 # ----------------------------------------------------------------------
-def get_extractors(feature_set: str) -> list:
+def get_extractors(
+    feature_set: str,
+    normalization_mode: str = "raw",
+    *,
+    semantic_lm_revision: str = "",
+    semantic_embedding_revision: str = "",
+    semantic_cache_path: str = "",
+) -> list:
     behavioral = [
         TimingFeatureExtractor(),
         SessionFeatureExtractor(),
@@ -706,10 +979,18 @@ def get_extractors(feature_set: str) -> list:
         SharedAccessTopologyFeatureExtractor(),
     ]
 
-    semantic = [SemanticFeatureExtractor()]
-
     if feature_set == "behavioral":
         return behavioral
+
+    semantic = [
+        SemanticFeatureExtractor(
+            normalization_mode=normalization_mode,
+            lm_revision=semantic_lm_revision,
+            embedding_revision=semantic_embedding_revision,
+            semantic_cache_path=semantic_cache_path,
+        )
+    ]
+
     if feature_set == "semantic":
         return semantic
     if feature_set == "cross":
@@ -798,15 +1079,13 @@ def normalize_routing_record(obj: Dict[str, Any], filepath: Path, lineno: int) -
     if not url:
         raise ValueError(f"Empty url on line {lineno} in {filepath}")
 
-    metadata_raw = obj.get("metadata", ())
-    if metadata_raw is None:
-        metadata = ()
-    elif isinstance(metadata_raw, tuple):
-        metadata = metadata_raw
-    elif isinstance(metadata_raw, list):
-        metadata = tuple(metadata_raw)
-    else:
-        metadata = (metadata_raw,)
+    # Arbitrary source metadata is not part of the declared observer contract.
+    # Structural fields are reconstructed by routing_trace_to_interaction.py.
+    metadata: Tuple[Any, ...] = ()
+
+    action_type = str(
+        obj.get("action_type") or obj.get("actionType") or obj.get("action") or "route_access"
+    ).strip() or "route_access"
 
     return RoutingTraceRecord(
         role=role,
@@ -814,15 +1093,15 @@ def normalize_routing_record(obj: Dict[str, Any], filepath: Path, lineno: int) -
         artifact_class=artifact_class,
         identifier=identifier,
         url=url,
-        experiment_id=str(obj["experiment_id"]) if obj.get("experiment_id") is not None else None,
+        experiment_id=None,
         timestamp=parse_timestamp_value(obj.get("timestamp")),
-        action_type=str(obj.get("action_type") or obj.get("actionType") or obj.get("action") or "route_access").strip() or "route_access",
+        action_type=action_type,
         metadata=metadata,
         semantic_text=obj.get("semantic_text"),
-        semantic_meaning=obj.get("semantic_meaning"),
-        semantic_ref=obj.get("semantic_ref"),
-        semantic_label=obj.get("semantic_label"),
-        semantic_content_type=obj.get("semantic_content_type"),
+        semantic_meaning=None,
+        semantic_ref=None,
+        semantic_label=None,
+        semantic_content_type=f"{artifact_class}:{action_type}",
     )
 
 
@@ -844,6 +1123,58 @@ def load_normalized_routing_records(filepath: Path) -> Tuple[RoutingTraceRecord,
     if not records:
         raise ValueError(f"No routing trace records found in {filepath}")
     return tuple(records)
+
+
+def prewarm_semantic_feature_cache(
+    entries: Sequence[FileEntry],
+    extractors: Sequence[Any],
+) -> Dict[str, Any]:
+    """Batch fixed semantic transforms without fitting on split membership."""
+    semantic_extractors = [
+        extractor
+        for extractor in extractors
+        if isinstance(extractor, SemanticFeatureExtractor)
+    ]
+    if not semantic_extractors:
+        return {
+            "enabled": False,
+            "unique_texts": 0,
+            "files_scanned": 0,
+            "errors": [],
+        }
+
+    texts: List[str] = []
+    errors: List[str] = []
+    files_scanned = 0
+    for entry in entries:
+        try:
+            records = load_normalized_routing_records(entry.path)
+        except Exception as exc:
+            errors.append(f"Error prewarming {entry.path}: {exc}")
+            continue
+        files_scanned += 1
+        texts.extend(
+            str(record.semantic_text)
+            for record in records
+            if record.semantic_text is not None
+        )
+
+    unique_texts = 0
+    for extractor in semantic_extractors:
+        unique_texts = max(unique_texts, extractor.prewarm_texts(texts))
+
+    report = {
+        "enabled": True,
+        "unique_texts": unique_texts,
+        "files_scanned": files_scanned,
+        "errors": errors,
+        "scope": "fixed feature transform only; no fitted corpus statistics",
+    }
+    print(
+        "Semantic cache prewarm: "
+        f"{unique_texts} unique texts from {files_scanned} files"
+    )
+    return report
 
 
 def load_feature_set_from_file(
@@ -1032,6 +1363,30 @@ def build_schema(feature_sets: Sequence[Any]) -> Dict[str, Dict[str, Any]]:
     if not schema:
         raise ValueError("No usable features extracted")
     return schema
+
+
+def assert_class_schema_parity(
+    feature_sets: Sequence[Any],
+    labels: Sequence[int],
+) -> Dict[str, Any]:
+    by_class: Dict[int, List[Any]] = defaultdict(list)
+    for feature_set, label in zip(feature_sets, labels):
+        by_class[int(label)].append(feature_set)
+    if set(by_class) != {0, 1}:
+        raise ValueError("schema parity requires both benign and covert feature sets")
+    benign_schema = build_schema(by_class[0])
+    covert_schema = build_schema(by_class[1])
+    benign_names = feature_vector_names(benign_schema)
+    covert_names = feature_vector_names(covert_schema)
+    benign_only = sorted(set(benign_names) - set(covert_names))
+    covert_only = sorted(set(covert_names) - set(benign_names))
+    return {
+        "matched": not benign_only and not covert_only,
+        "benign_feature_count": len(benign_names),
+        "covert_feature_count": len(covert_names),
+        "benign_only": benign_only,
+        "covert_only": covert_only,
+    }
 
 
 def feature_set_to_vector(feature_set: Any, schema: Dict[str, Dict[str, Any]]) -> np.ndarray:
@@ -1285,8 +1640,13 @@ class StegoBERTDataset(Dataset):
         samples: Sequence[TextSample],
         use_context: bool,
         max_length: int,
+        model_name: str,
+        model_revision: str,
     ):
-        self.tokenizer = BertTokenizer.from_pretrained("bert-base-uncased")
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            model_name,
+            revision=model_revision,
+        )
         self.samples = list(samples)
         self.use_context = use_context
         self.max_length = max_length
@@ -1320,6 +1680,8 @@ class BERTSemanticClassifier:
         self,
         use_context: bool,
         max_length: int,
+        model_name: str,
+        model_revision: str,
         device: Optional[str] = None,
     ):
         if not HAS_BERT:
@@ -1327,8 +1689,20 @@ class BERTSemanticClassifier:
 
         self.use_context = use_context
         self.max_length = max_length
-        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.model = BertForSequenceClassification.from_pretrained("bert-base-uncased", num_labels=2)
+        self.model_name = model_name
+        self.model_revision = model_revision
+        self.device = device or (
+            "cuda"
+            if torch.cuda.is_available()
+            else "mps"
+            if torch.backends.mps.is_available()
+            else "cpu"
+        )
+        self.model = AutoModelForSequenceClassification.from_pretrained(
+            model_name,
+            revision=model_revision,
+            num_labels=2,
+        )
         self.model.to(self.device)
 
     def train(
@@ -1339,8 +1713,20 @@ class BERTSemanticClassifier:
         batch_size: int,
         lr: float = 2e-5,
     ) -> None:
-        train_dataset = StegoBERTDataset(train_samples, self.use_context, self.max_length)
-        val_dataset = StegoBERTDataset(val_samples, self.use_context, self.max_length)
+        train_dataset = StegoBERTDataset(
+            train_samples,
+            self.use_context,
+            self.max_length,
+            self.model_name,
+            self.model_revision,
+        )
+        val_dataset = StegoBERTDataset(
+            val_samples,
+            self.use_context,
+            self.max_length,
+            self.model_name,
+            self.model_revision,
+        )
 
         train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
         val_loader = DataLoader(val_dataset, batch_size=batch_size)
@@ -1373,7 +1759,13 @@ class BERTSemanticClassifier:
             print(f"Epoch {epoch + 1}: loss={mean_loss:.4f}, val_acc={val_acc:.4f}")
 
     def accuracy(self, samples: Sequence[TextSample], batch_size: int) -> float:
-        dataset = StegoBERTDataset(samples, self.use_context, self.max_length)
+        dataset = StegoBERTDataset(
+            samples,
+            self.use_context,
+            self.max_length,
+            self.model_name,
+            self.model_revision,
+        )
         loader = DataLoader(dataset, batch_size=batch_size)
 
         self.model.eval()
@@ -1394,7 +1786,13 @@ class BERTSemanticClassifier:
         return correct / total if total else 0.0
 
     def predict_proba(self, samples: Sequence[TextSample], batch_size: int) -> np.ndarray:
-        dataset = StegoBERTDataset(samples, self.use_context, self.max_length)
+        dataset = StegoBERTDataset(
+            samples,
+            self.use_context,
+            self.max_length,
+            self.model_name,
+            self.model_revision,
+        )
         loader = DataLoader(dataset, batch_size=batch_size)
 
         self.model.eval()
@@ -1414,7 +1812,10 @@ class BERTSemanticClassifier:
     def save(self, path: Path) -> None:
         path.mkdir(parents=True, exist_ok=True)
         self.model.save_pretrained(path)
-        tokenizer = BertTokenizer.from_pretrained("bert-base-uncased")
+        tokenizer = AutoTokenizer.from_pretrained(
+            self.model_name,
+            revision=self.model_revision,
+        )
         tokenizer.save_pretrained(path)
 
 
@@ -1427,6 +1828,13 @@ def text_from_event(event: Dict[str, Any]) -> str:
 
 
 def context_from_event(event: Dict[str, Any]) -> str:
+    """Return only the declared platform context shared across experiment arms.
+
+    Repository names, parent text, file paths, and arbitrary source metadata are
+    excluded because they can encode collection/source identity rather than the
+    semantic property under evaluation.
+    """
+
     parts: List[str] = []
 
     artifact_class = event.get("artifact_class")
@@ -1436,25 +1844,6 @@ def context_from_event(event: Dict[str, Any]) -> str:
     action = event.get("action") or event.get("event_type") or event.get("type")
     if action:
         parts.append(f"Action: {action}")
-
-    parent = event.get("parent_text")
-    if parent and len(str(parent)) > 10:
-        parts.append(f"Parent: {str(parent)[:200]}")
-
-    repo = event.get("repo") or event.get("repository")
-    if repo:
-        parts.append(f"Repo: {repo}")
-
-    repo_files = event.get("repo_files")
-    if isinstance(repo_files, list):
-        paths = []
-        for item in repo_files[:5]:
-            if isinstance(item, dict) and item.get("path"):
-                paths.append(str(item["path"]))
-            elif isinstance(item, str):
-                paths.append(item)
-        if paths:
-            parts.append(f"Files: {', '.join(paths)}")
 
     return " | ".join(parts)
 
@@ -1573,17 +1962,19 @@ PRECLASSIFIER_NORMALIZATION_DROP_PATTERNS = (
 
 def apply_preclassifier_normalization_schema(
     schema: Dict[str, Dict[str, Any]],
+    mode: str,
 ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Any]]:
-    """Optionally remove raw LM/length source tells before classifier training.
+    """Apply the explicitly prespecified observer view.
 
-    This is env-gated because it changes the adversary being evaluated. It is useful
-    for testing Shivank's reported "normalization before classifier" path: if AUC
-    collapses here, the good result was likely measuring a normalized-text
-    adversary rather than a raw semantic-feature adversary.
+    Normalization used to be controlled by an inherited environment variable,
+    allowing baseline arms to silently use different feature sets.  The mode is
+    now a required experiment argument recorded with every result.
     """
-    mode = os.environ.get("STEGO_PRECLASSIFIER_NORMALIZATION", "").strip().lower()
+    mode = str(mode or "raw").strip().lower()
+    if mode == "raw":
+        return schema, {"mode": "raw", "dropped_features": []}
     if mode not in {"drop_lm_length", "drop_lm"}:
-        return schema, {"mode": mode or "none", "dropped_features": []}
+        raise ValueError(f"unsupported preclassifier normalization mode: {mode}")
 
     # Deep-copy JSON-compatible schema without importing another dependency.
     filtered: Dict[str, Dict[str, Any]] = json.loads(json.dumps(schema))
@@ -1609,6 +2000,7 @@ def bootstrap_auc_ci(
     y_true: np.ndarray,
     y_scores: np.ndarray,
     *,
+    groups: Optional[Sequence[str]] = None,
     n_boot: int = 1000,
     seed: int = 0,
     alpha: float = 0.05,
@@ -1620,20 +2012,37 @@ def bootstrap_auc_ci(
     n = len(y_true)
     rng = np.random.default_rng(seed)
     aucs: List[float] = []
+    pr_aucs: List[float] = []
+    group_array = np.asarray(groups, dtype=object) if groups is not None else None
+    unique_groups = np.unique(group_array) if group_array is not None else None
     for _ in range(n_boot):
-        idx = rng.integers(0, n, size=n)
+        if unique_groups is None:
+            idx = rng.integers(0, n, size=n)
+        else:
+            sampled_groups = rng.choice(unique_groups, size=len(unique_groups), replace=True)
+            idx = np.concatenate([np.flatnonzero(group_array == group) for group in sampled_groups])
         yt = y_true[idx]
         if len(np.unique(yt)) < 2:
             continue
         fpr_b, tpr_b, _ = roc_curve(yt, y_scores[idx])
         aucs.append(float(auc(fpr_b, tpr_b)))
+        pr_aucs.append(float(average_precision_score(yt, y_scores[idx])))
     if not aucs:
-        return {"auc_ci_low": None, "auc_ci_high": None, "auc_ci_median": None, "n_boot_valid": 0}
+        return {
+            "auc_ci_low": None,
+            "auc_ci_high": None,
+            "auc_ci_median": None,
+            "pr_auc_ci_low": None,
+            "pr_auc_ci_high": None,
+            "n_boot_valid": 0,
+        }
     arr = np.array(aucs)
     return {
         "auc_ci_low": float(np.percentile(arr, 100 * alpha / 2)),
         "auc_ci_high": float(np.percentile(arr, 100 * (1 - alpha / 2))),
         "auc_ci_median": float(np.percentile(arr, 50)),
+        "pr_auc_ci_low": float(np.percentile(pr_aucs, 100 * alpha / 2)),
+        "pr_auc_ci_high": float(np.percentile(pr_aucs, 100 * (1 - alpha / 2))),
         "n_boot_valid": int(len(aucs)),
     }
 
@@ -1643,6 +2052,7 @@ def permutation_auc_null(
     y_scores: np.ndarray,
     observed_auc: float,
     *,
+    groups: Optional[Sequence[str]] = None,
     n_perm: int = 1000,
     seed: int = 0,
 ) -> Dict[str, Any]:
@@ -1652,11 +2062,36 @@ def permutation_auc_null(
     y_true = np.asarray(y_true, dtype=int)
     y_scores = np.asarray(y_scores, dtype=float)
     rng = np.random.default_rng(seed)
+    group_array = np.asarray(groups, dtype=object) if groups is not None else None
     observed_extremeness = abs(observed_auc - 0.5)
     null_aucs: List[float] = []
     ge = 0
+    grouped_indices = (
+        [np.flatnonzero(group_array == group) for group in np.unique(group_array)]
+        if group_array is not None
+        else []
+    )
+    class_pure_groups = bool(grouped_indices) and all(
+        len(np.unique(y_true[indices])) == 1 for indices in grouped_indices
+    )
     for _ in range(n_perm):
-        perm = rng.permutation(y_true)
+        if group_array is None:
+            perm = rng.permutation(y_true)
+        elif class_pure_groups:
+            # Permuting labels inside a class-pure group is the identity. Exchange
+            # class assignments at the independent-group level instead.
+            shuffled_group_labels = rng.permutation(
+                [int(y_true[indices[0]]) for indices in grouped_indices]
+            )
+            perm = y_true.copy()
+            for indices, label in zip(grouped_indices, shuffled_group_labels):
+                perm[indices] = label
+        else:
+            # Paired/mixed-label groups retain membership while labels are
+            # exchanged within each independent block.
+            perm = y_true.copy()
+            for indices in grouped_indices:
+                perm[indices] = rng.permutation(perm[indices])
         if len(np.unique(perm)) < 2:
             continue
         fpr_p, tpr_p, _ = roc_curve(perm, y_scores)
@@ -1673,6 +2108,40 @@ def permutation_auc_null(
     }
 
 
+def bootstrap_threshold_metrics_ci(
+    y_true: np.ndarray,
+    y_scores: np.ndarray,
+    threshold: float,
+    *,
+    smoothing: float,
+    groups: Optional[Sequence[str]] = None,
+    n_boot: int = 1000,
+    seed: int = 0,
+    alpha: float = 0.05,
+) -> Dict[str, Any]:
+    y_true = np.asarray(y_true, dtype=int)
+    y_scores = np.asarray(y_scores, dtype=float)
+    rng = np.random.default_rng(seed)
+    group_array = np.asarray(groups, dtype=object) if groups is not None else None
+    unique_groups = np.unique(group_array) if group_array is not None else None
+    values: Dict[str, List[float]] = {"tpr": [], "actual_fpr": []}
+    for _ in range(n_boot):
+        if unique_groups is None:
+            indices = rng.integers(0, len(y_true), size=len(y_true))
+        else:
+            sampled = rng.choice(unique_groups, size=len(unique_groups), replace=True)
+            indices = np.concatenate([np.flatnonzero(group_array == group) for group in sampled])
+        metrics = evaluate_threshold(y_true[indices], y_scores[indices], threshold, smoothing)
+        values["tpr"].append(float(metrics["tpr"]))
+        values["actual_fpr"].append(float(metrics["actual_fpr"]))
+
+    result: Dict[str, Any] = {"n_boot": n_boot, "grouped": groups is not None}
+    for metric, samples in values.items():
+        result[f"{metric}_ci_low"] = float(np.percentile(samples, 100 * alpha / 2))
+        result[f"{metric}_ci_high"] = float(np.percentile(samples, 100 * (1 - alpha / 2)))
+    return result
+
+
 def length_ablation_auc(
     X_fit: np.ndarray,
     y_fit: np.ndarray,
@@ -1681,6 +2150,7 @@ def length_ablation_auc(
     schema: Dict[str, Dict[str, Any]],
     classifier_name: str,
     seed: int,
+    groups: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
     """Retrain after dropping pure length/count columns and report residual test AUC.
     Isolates whether ANY non-length (genuinely semantic) signal separates the classes."""
@@ -1700,7 +2170,17 @@ def length_ablation_auc(
     scores = clf.predict_proba(X_test[:, keep])[:, 1]
     fpr_a, tpr_a, _ = roc_curve(y_test, scores)
     result["ablated_roc_auc"] = float(auc(fpr_a, tpr_a))
-    result.update({f"ablated_{k}": v for k, v in bootstrap_auc_ci(y_test, scores, seed=seed).items()})
+    result.update(
+        {
+            f"ablated_{key}": value
+            for key, value in bootstrap_auc_ci(
+                y_test,
+                scores,
+                groups=groups,
+                seed=seed,
+            ).items()
+        }
+    )
     return result
 
 
@@ -1709,6 +2189,19 @@ def length_ablation_auc(
 # ----------------------------------------------------------------------
 def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     entries = build_file_entries(args.benign_dir, args.covert_dir, args.group_key)
+    max_files_per_class = getattr(args, "max_files_per_class", None)
+    if max_files_per_class is not None:
+        if int(max_files_per_class) < 10:
+            raise ValueError("--max-files-per-class must be at least 10")
+        entries = [
+            entry
+            for label in sorted({entry.label for entry in entries})
+            for entry in sorted(
+                (candidate for candidate in entries if candidate.label == label),
+                key=lambda candidate: str(candidate.path),
+            )[: int(max_files_per_class)]
+        ]
+    sanitization = input_sanitization_report(entries)
     trainval_entries, test_entries = split_entries_by_group(
         entries, args.test_size, args.seed, "train/test"
     )
@@ -1732,12 +2225,29 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         except Exception as e:
             print(f"Warning: could not load manifest, using no timing policy: {e}")
 
-    extractors = get_extractors(args.features)
+    normalization_mode = getattr(args, "preclassifier_normalization", "raw")
+    semantic_lm_revision = str(getattr(args, "semantic_lm_revision", "") or "").strip()
+    semantic_embedding_revision = str(
+        getattr(args, "semantic_embedding_revision", "") or ""
+    ).strip()
+    semantic_cache_path = str(getattr(args, "semantic_cache_path", "") or "").strip()
+    extractors = get_extractors(
+        args.features,
+        normalization_mode=normalization_mode,
+        semantic_lm_revision=semantic_lm_revision,
+        semantic_embedding_revision=semantic_embedding_revision,
+        semantic_cache_path=semantic_cache_path,
+    )
     use_progress = not args.no_progress
     effective_workers = args.workers
     if args.features in {"semantic", "cross"} and effective_workers != 1:
         print("Semantic features rely on dynamically loaded code; forcing --workers=1 to avoid multiprocessing pickling failures.")
         effective_workers = 1
+
+    semantic_prewarm = prewarm_semantic_feature_cache(
+        fit_entries + val_entries + test_entries,
+        extractors,
+    )
 
     fit_ok, fit_sets, fit_errors = process_feature_entries(
         fit_entries, extractors, timing_policy, args.user_key, effective_workers, use_progress, "Fit features"
@@ -1759,8 +2269,20 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     if len(set(y_fit)) < 2 or len(set(y_val)) < 2 or len(set(y_test)) < 2:
         raise ValueError("Fit, validation, and test splits must each contain both classes")
 
+    schema_parity = assert_class_schema_parity(
+        fit_sets + val_sets,
+        np.concatenate([y_fit, y_val]),
+    )
+    if not schema_parity["matched"] and not getattr(args, "allow_schema_mismatch", False):
+        raise ValueError(
+            "benign/covert feature schemas differ; source or construction leakage is present: "
+            + json.dumps(schema_parity, sort_keys=True)
+        )
     raw_schema = build_schema(fit_sets + val_sets)
-    schema, preclassifier_normalization = apply_preclassifier_normalization_schema(raw_schema)
+    schema, preclassifier_normalization = apply_preclassifier_normalization_schema(
+        raw_schema,
+        normalization_mode,
+    )
 
     X_fit = vectorize_feature_sets(fit_sets, schema)
     X_val = vectorize_feature_sets(val_sets, schema)
@@ -1802,6 +2324,7 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     test_scores = clf.predict_proba(X_test)[:, 1]
     fpr, tpr, _ = roc_curve(y_test, test_scores)
     roc_auc = float(auc(fpr, tpr))
+    pr_auc = float(average_precision_score(y_test, test_scores))
     threshold_metrics = evaluate_threshold(
         y_test, test_scores, threshold, args.epsilon_smoothing
     )
@@ -1814,15 +2337,49 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     # Confidence + significance + length-ablation diagnostics. A point AUC is not a
     # result without these: tiny/degenerate test sets produce AUC=1.0 by chance, and a
     # high AUC driven only by text length is a measurement artifact, not detectability.
-    auc_ci = bootstrap_auc_ci(y_test, test_scores, seed=args.seed)
-    permutation_null = permutation_auc_null(y_test, test_scores, roc_auc, seed=args.seed)
-    ablation = length_ablation_auc(X_fit, y_fit, X_test, y_test, schema, args.classifier, args.seed)
+    test_groups = [entry.group for entry in test_ok]
+    auc_ci = bootstrap_auc_ci(
+        y_test,
+        test_scores,
+        groups=test_groups,
+        seed=args.seed,
+    )
+    permutation_null = permutation_auc_null(
+        y_test,
+        test_scores,
+        roc_auc,
+        groups=test_groups,
+        seed=args.seed,
+    )
+    threshold_ci = bootstrap_threshold_metrics_ci(
+        y_test,
+        test_scores,
+        threshold,
+        smoothing=args.epsilon_smoothing,
+        groups=test_groups,
+        seed=args.seed,
+    )
+    ablation = length_ablation_auc(
+        X_fit,
+        y_fit,
+        X_test,
+        y_test,
+        schema,
+        args.classifier,
+        args.seed,
+        groups=test_groups,
+    )
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     results = {
         "mode": "engineered",
+        "claim_status": (
+            "legacy_schema_mismatch_diagnostic_only"
+            if getattr(args, "allow_schema_mismatch", False)
+            else "primary_schema_strict"
+        ),
         "features": args.features,
         "classifier": args.classifier,
         "target_fpr": args.target_fpr,
@@ -1837,12 +2394,18 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         "tpr": threshold_metrics["tpr"],
         "epsilon": threshold_metrics["epsilon"],
         "roc_auc": roc_auc,
+        "oriented_roc_auc": max(roc_auc, 1.0 - roc_auc),
+        "score_orientation_reversed": bool(roc_auc < 0.5),
+        "pr_auc": pr_auc,
+        "pr_auc_ci_low": auc_ci["pr_auc_ci_low"],
+        "pr_auc_ci_high": auc_ci["pr_auc_ci_high"],
         "auc_ci_low": auc_ci["auc_ci_low"],
         "auc_ci_high": auc_ci["auc_ci_high"],
         "auc_ci_median": auc_ci["auc_ci_median"],
         "auc_ci_n_boot": auc_ci["n_boot_valid"],
         "permutation_p_value": permutation_null["permutation_p_value"],
         "permutation_mean_auc": permutation_null["permutation_mean_auc"],
+        "threshold_metric_ci": threshold_ci,
         "length_ablation": ablation,
         "tp": threshold_metrics["tp"],
         "fp": threshold_metrics["fp"],
@@ -1864,6 +2427,20 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         "balanced_predicted_negative": balanced_threshold_metrics["predicted_negative"],
         "balanced_single_class_prediction": balanced_threshold_metrics["single_class_prediction"],
         "preclassifier_normalization": preclassifier_normalization,
+        "semantic_model_revisions": {
+            "lm": {
+                "name": SEMANTIC_MODULE.Config.lm_name,
+                "revision": semantic_lm_revision or None,
+            },
+            "embedding": {
+                "name": SEMANTIC_MODULE.Config.emb_name,
+                "revision": semantic_embedding_revision or None,
+            },
+        },
+        "semantic_prewarm": semantic_prewarm,
+        "max_files_per_class": max_files_per_class,
+        "feature_schema_parity": schema_parity,
+        "input_sanitization": sanitization,
         "feature_dim": int(X_fit.shape[1]),
         "n_fit": int(len(y_fit)),
         "n_validation": int(len(y_val)),
@@ -1889,6 +2466,9 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
 
     with open(out_dir / "feature_schema.json", "w", encoding="utf-8") as f:
         json.dump(schema, f, indent=2)
+
+    with open(out_dir / "feature_names.json", "w", encoding="utf-8") as f:
+        json.dump(feature_vector_names(schema), f, indent=2)
 
     joblib.dump(clf, out_dir / "classifier.pkl")
     np.savez(
@@ -1923,8 +2503,19 @@ def run_bert_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
 
     if args.features != "semantic":
         raise ValueError("--classifier bert is only supported with --features semantic")
+    model_revision = require_immutable_model_revision(
+        str(getattr(args, "bert_model_revision", "") or ""),
+        "BERT model revision",
+    )
+    model_name = str(
+        getattr(args, "bert_model_name", "google-bert/bert-base-uncased")
+    ).strip()
 
     entries = build_file_entries(args.benign_dir, args.covert_dir, args.group_key)
+    sanitization = input_sanitization_report(
+        entries,
+        allowed_fields=BERT_FEATURE_INPUT_ALLOWED_FIELDS,
+    )
     trainval_entries, test_entries = split_entries_by_group(
         entries, args.test_size, args.seed, "train/test"
     )
@@ -1955,9 +2546,15 @@ def run_bert_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     print(f"Test text samples: {len(test_samples)}")
     print(f"BERT context     : {'enabled' if args.bert_context else 'disabled'}")
 
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
     clf = BERTSemanticClassifier(
         use_context=args.bert_context,
         max_length=args.bert_max_length,
+        model_name=model_name,
+        model_revision=model_revision,
     )
     clf.train(
         fit_samples,
@@ -1970,12 +2567,51 @@ def run_bert_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     threshold, val_fpr, val_tpr = choose_threshold_at_target_fpr(
         y_val, val_scores, args.target_fpr
     )
+    validation_threshold_metrics = evaluate_threshold(
+        y_val, val_scores, threshold, args.epsilon_smoothing
+    )
+    used_non_degenerate_fallback = False
+    if validation_threshold_metrics["single_class_prediction"]:
+        fallback_threshold, fallback_val_fpr, fallback_val_tpr, fallback_available = (
+            choose_non_degenerate_threshold(y_val, val_scores)
+        )
+        if fallback_available:
+            threshold = fallback_threshold
+            val_fpr = fallback_val_fpr
+            val_tpr = fallback_val_tpr
+            validation_threshold_metrics = evaluate_threshold(
+                y_val, val_scores, threshold, args.epsilon_smoothing
+            )
+            used_non_degenerate_fallback = True
 
     test_scores = clf.predict_proba(test_samples, batch_size=args.bert_batch_size)
     fpr, tpr, _ = roc_curve(y_test, test_scores)
     roc_auc = float(auc(fpr, tpr))
+    pr_auc = float(average_precision_score(y_test, test_scores))
     threshold_metrics = evaluate_threshold(
         y_test, test_scores, threshold, args.epsilon_smoothing
+    )
+    test_groups = [sample.group for sample in test_samples]
+    auc_ci = bootstrap_auc_ci(
+        y_test,
+        test_scores,
+        groups=test_groups,
+        seed=args.seed,
+    )
+    permutation_null = permutation_auc_null(
+        y_test,
+        test_scores,
+        roc_auc,
+        groups=test_groups,
+        seed=args.seed,
+    )
+    threshold_ci = bootstrap_threshold_metrics_ci(
+        y_test,
+        test_scores,
+        threshold,
+        smoothing=args.epsilon_smoothing,
+        groups=test_groups,
+        seed=args.seed,
     )
 
     out_dir = Path(args.output_dir)
@@ -1986,14 +2622,35 @@ def run_bert_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         "features": args.features,
         "classifier": args.classifier,
         "bert_context": bool(args.bert_context),
+        "bert_model_name": model_name,
+        "bert_model_revision": model_revision,
         "target_fpr": args.target_fpr,
         "validation_threshold": threshold,
         "validation_fpr": val_fpr,
         "validation_tpr": val_tpr,
+        "validation_single_class_prediction": validation_threshold_metrics[
+            "single_class_prediction"
+        ],
+        "used_non_degenerate_threshold_fallback": used_non_degenerate_fallback,
         "actual_fpr": threshold_metrics["actual_fpr"],
         "tpr": threshold_metrics["tpr"],
         "epsilon": threshold_metrics["epsilon"],
         "roc_auc": roc_auc,
+        "oriented_roc_auc": max(roc_auc, 1.0 - roc_auc),
+        "score_orientation_reversed": bool(roc_auc < 0.5),
+        "pr_auc": pr_auc,
+        "auc_ci_low": auc_ci["auc_ci_low"],
+        "auc_ci_high": auc_ci["auc_ci_high"],
+        "auc_ci_median": auc_ci["auc_ci_median"],
+        "auc_ci_n_boot": auc_ci["n_boot_valid"],
+        "pr_auc_ci_low": auc_ci["pr_auc_ci_low"],
+        "pr_auc_ci_high": auc_ci["pr_auc_ci_high"],
+        "permutation_p_value": permutation_null["permutation_p_value"],
+        "permutation_mean_auc": permutation_null["permutation_mean_auc"],
+        "threshold_metric_ci": threshold_ci,
+        "validation_score_diagnostics": score_diagnostics(y_val, val_scores, threshold),
+        "test_score_diagnostics": score_diagnostics(y_test, test_scores, threshold),
+        "input_sanitization": sanitization,
         "tp": threshold_metrics["tp"],
         "fp": threshold_metrics["fp"],
         "tn": threshold_metrics["tn"],
@@ -2084,4 +2741,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

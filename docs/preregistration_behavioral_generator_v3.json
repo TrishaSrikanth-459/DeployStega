@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "locked_at_utc": "2026-08-10T14:21:40Z",
+  "status": "locked_before_final_test_acquisition",
+  "implementation": {
+    "script": "scripts/behavioral_prior_validation.py",
+    "model_type": "hierarchical_semi_markov_random_effects_v3",
+    "profile_strength": 0.8,
+    "session_gap_seconds": 1800,
+    "implementation_base_commit": "f700a2b13693e05921d1a962930ce54fadec4125",
+    "lock_binding": "the Git commit containing this record and the verified Drive source archive"
+  },
+  "development_selection": {
+    "candidate_profile_strengths": [0.6, 0.8, 1.0],
+    "locked_value": 0.8,
+    "criterion": "minimum mean absolute validation AUC distance from 0.5 across locked seeds",
+    "mean_validation_auc": {
+      "0.6": 0.61649576573819,
+      "0.8": 0.577517600244873,
+      "1.0": 0.6221316702377309
+    },
+    "final_test_metrics_used_for_selection": false
+  },
+  "corpus": {
+    "source": "GH Archive public GitHub event stream",
+    "raw_archives_persisted": false,
+    "fit_window": "2025-04-15T00:00:00Z/2025-04-15T01:00:00Z",
+    "validation_window": "2025-07-15T00:00:00Z/2025-07-15T01:00:00Z",
+    "final_test_window": "2025-08-15T00:00:00Z/2025-08-15T01:00:00Z",
+    "final_test_downloaded_at_lock_time": false,
+    "target_traces_per_window": 500,
+    "minimum_events_per_trace": 2,
+    "maximum_events_per_trace": 200,
+    "minimum_post_exclusion_traces_per_partition": 300,
+    "minimum_post_exclusion_actors_per_partition": 300,
+    "minimum_post_exclusion_repositories_per_partition": 300,
+    "cross_partition_actor_exclusion": true,
+    "cross_partition_repository_exclusion": true,
+    "text_shingle_size": 5,
+    "near_text_jaccard_exclusion_threshold": 0.8
+  },
+  "evaluation": {
+    "seeds": [42, 43, 44, 45, 46],
+    "detector": "z-scored nearest-centroid behavioral detector",
+    "target_fpr": 0.05,
+    "bootstrap_unit": "source_trace_id",
+    "bootstrap_iterations": 2000,
+    "confidence": 0.95,
+    "minimum_final_test_groups": 300,
+    "chance_auc": 0.5,
+    "equivalence_margin": 0.05,
+    "equivalence_region": [0.45, 0.55],
+    "per_seed_success_rule": "95% group-bootstrap AUC CI wholly inside the closed equivalence region",
+    "multi_seed_claim_rule": "all five locked seeds must satisfy the per-seed success rule"
+  },
+  "claim_rule": {
+    "success": "behavioral equivalence demonstrated under the locked corpus and detector",
+    "failure": "behavioral equivalence not demonstrated; report every seed and confidence interval",
+    "no_nonsignificance_substitution": true
+  }
+}
