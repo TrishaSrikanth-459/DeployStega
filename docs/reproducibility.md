@@ -1,8 +1,9 @@
 # Protocol-v2 Reproducibility Guide
 
 These are suggested commands. Run them only on authorized, test-owned data and
-after reviewing every path. The repair was prepared without executing the code,
-so the first local step must be the test and static-validation gate.
+after reviewing every path. The repaired unit suite and pinned MEC round trip
+have been executed; a fresh environment must still repeat the test and
+static-validation gate before producing paper evidence.
 
 ## 1. Environment and tests
 
@@ -28,18 +29,47 @@ Commit that lock file before producing final experiment artifacts.
 
 ## 2. Build splits before codebooks or covert traces
 
-Choose time boundaries appropriate for the raw corpus. The following dates are
-examples, not automatically valid boundaries for every dataset:
+For a public-corpus experiment, stream bounded GH Archive hours directly into
+pseudonymized shards. Raw `.json.gz` archives are hashed while streaming and
+are not retained. Use windows from one GitHub event-payload regime; do not span
+the October 2025 payload reduction without a separate instrumentation stratum.
+
+```bash
+python3 scripts/collect_gharchive_corpus.py \
+  --window codebook_train=2025-04-15=0 \
+  --window development=2025-07-15=0 \
+  --window evaluation=2025-08-15=0 \
+  --output-root research_runs/gharchive_corpus_v1 \
+  --minimum-events-per-trace 2 \
+  --target-traces-per-window 500 \
+  --seed 20260810
+
+python3 scripts/audit_corpus_adequacy.py \
+  --input-dir research_runs/gharchive_corpus_v1 \
+  --codebook-end 2025-06-01T00:00:00Z \
+  --development-end 2025-08-01T00:00:00Z \
+  --minimum-traces-per-split 300 \
+  --minimum-actors-per-split 300 \
+  --minimum-repositories-per-split 300 \
+  --report research_runs/gharchive_corpus_v1/corpus_adequacy.json
+```
+
+The audit exits with status 2 when a minimum is missed. Only then build the
+portable split, including copied fit carriers and a fit-only codebook:
 
 ```bash
 python3 scripts/build_research_splits.py \
-  --input-dir path/to/raw_benign_traces \
+  --input-dir research_runs/gharchive_corpus_v1 \
   --output-root research_runs/splits_v2 \
-  --codebook-end 2025-06-03T00:00:00Z \
-  --development-end 2025-06-05T00:00:00Z
+  --codebook-end 2025-06-01T00:00:00Z \
+  --development-end 2025-08-01T00:00:00Z \
+  --minimum-traces-per-split 300 \
+  --minimum-actors-per-split 300 \
+  --minimum-repositories-per-split 300
 
 python3 scripts/validate_research_splits.py \
   --split-root research_runs/splits_v2 \
+  --require-source-provenance \
   --report research_runs/splits_v2/validation_report.json
 ```
 
@@ -168,6 +198,35 @@ Each payload arm must provide a `payload_manifest.json` with:
 }
 ```
 
+Install the immutable MEC reference revision and produce the MEC arm with a
+separate encode/decode process:
+
+```bash
+python3 -m pip install -r requirements-mec.txt
+export DEPLOYSTEGA_MEC_KEY='replace-with-a-fresh-random-32-byte-or-longer-key'
+
+python3 scripts/mec_baseline.py encode \
+  --carrier-dir research_runs/splits_v2/development/carriers \
+  --codebook research_runs/splits_v2/codebook_train/codebook_pool.jsonl \
+  --payload-dir path/to/capacity_matched_payloads \
+  --output-dir research_runs/mec/sender \
+  --expectations research_runs/mec/sender_private_expectations.json \
+  --slots 40 \
+  --payload-bytes 32 \
+  --seed 42
+
+python3 scripts/mec_baseline.py decode \
+  --covert-dir research_runs/mec/sender \
+  --codebook research_runs/splits_v2/codebook_train/codebook_pool.jsonl \
+  --expectations research_runs/mec/sender_private_expectations.json \
+  --output research_runs/mec/payload_manifest.json \
+  --seed 42
+```
+
+The MEC key stays out of manifests. The matrix accepts only the independent
+decode manifest, and rejects any failed payload hash, unequal useful bits, or
+unequal slot count.
+
 Copy `experiments/matched_matrix.example.json`, replace every path and exact
 implementation version, then run:
 
@@ -217,29 +276,46 @@ diagnostics and labels its output as unsuitable for capacity claims.
 
 ## 10. Behavioral and pairwise diagnostics
 
-Independent behavioral sampler:
+Primary independent hierarchical behavioral sampler using the three locked
+chronological partitions directly:
 
 ```bash
 python3 scripts/behavioral_prior_validation.py \
-  --benign-dir research_runs/splits_v2/evaluation/carriers \
-  --mode independent_markov \
-  --out-dir research_runs/behavior_independent
+  --fit-dir research_runs/splits_v2/codebook_train/carriers \
+  --validation-dir research_runs/splits_v2/development/carriers \
+  --test-dir research_runs/splits_v2/evaluation/carriers \
+  --mode hierarchical_semi_markov \
+  --profile-strength 0.8 \
+  --equivalence-margin 0.05 \
+  --minimum-test-groups 300 \
+  --out-dir research_runs/behavior_hierarchical_v3
 ```
 
 Replay controls may be run with `empirical_path_replay_control` or
 `template_bootstrap_control`, but their reports explicitly reject generator
 claims.
 
-Pairwise simulation sensitivity:
+The report calls equivalence only when the 95% source-group bootstrap AUC CI
+is wholly inside `[0.45, 0.55]` and the independent-group minimum is met.
+Nonsignificance is never substituted for equivalence.
+
+The corrected pairwise endpoint consumes a provenance-bound matched-dyad
+manifest. Each match set must contain one covert dyad and one legitimate benign
+collaborator dyad from the same repository, time window, permission profile,
+activity-volume tolerance, and artifact-popularity tolerance:
 
 ```bash
-python3 scripts/pairwise_coupling_detector.py \
-  --sender-dir path/to/sender_traces \
-  --receiver-dir research_runs/simulated_receiver_observations \
-  --evidence-type simulation \
-  --negative-pairings 5 \
-  --out research_runs/pairwise_simulation.json
+python3 scripts/matched_pairwise_detector.py \
+  --manifest path/to/matched_dyads.json \
+  --activity-ratio-tolerance 1.25 \
+  --popularity-ratio-tolerance 1.25 \
+  --minimum-test-match-sets 30 \
+  --out research_runs/matched_pairwise.json
 ```
+
+It reports all features, each feature group alone, and leave-one-group-out
+ablations for activity, artifact overlap, timing, and rare-artifact weighting.
+The legacy correct-versus-random-receiver endpoint is diagnostic only.
 
 For observed evidence, pass `--evidence-type observed` and an authorization
 manifest bound to the exact trace directories. Build it only after collection
@@ -253,22 +329,25 @@ python3 scripts/build_observation_manifest.py \
   --owner 'test-account owner' \
   --authorization-basis 'controlled, test-owned research' \
   --scope 'named test-owned repositories and accounts' \
+  --approval-reference 'reviewed authorization record' \
   --collector 'collector name' \
   --collector-version 'exact version or commit' \
-  --collection-window 'start/end timestamps'
+  --collector-sha256 '64-character lowercase SHA-256' \
+  --collection-window 'start/end timestamps' \
+  --clock-source 'platform UTC' \
+  --export-method 'authenticated audit export' \
+  --attest-no-copied-sender-events \
+  --attest-no-simulator-outputs
 
-python3 scripts/pairwise_coupling_detector.py \
-  --sender-dir path/to/observed_sender_traces \
-  --receiver-dir path/to/observed_receiver_traces \
-  --evidence-type observed \
-  --observation-manifest research_runs/observed_receiver_manifest.json \
-  --negative-pairings 5 \
+python3 scripts/matched_pairwise_detector.py \
+  --manifest path/to/observed_matched_dyads.json \
   --out research_runs/pairwise_observed.json
 ```
 
-The manifest records structured authorization/collection metadata and hashes
-the exact sender and receiver directories. It documents an assertion; it does
-not independently prove that the assertion is truthful.
+Schema 2 records structured authorization/collection metadata, a collector
+hash, per-file hashes/timestamps/event counts, directory hashes, and explicit
+anti-simulation attestations. It documents an assertion; it does not
+independently prove that the assertion is truthful.
 
 If optional BERT ablations are enabled, also pass an immutable Hugging Face
 commit through `--bert-model-revision`; the runner refuses a moving default

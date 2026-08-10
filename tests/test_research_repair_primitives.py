@@ -14,6 +14,7 @@ from scripts.behavioral_prior_validation import (
 from scripts.collect_gharchive_corpus import normalize_event
 from scripts.equivalence import auc_equivalence_decision
 from scripts.mec_baseline import CodebookSequenceMarginal, decode, encode
+from scripts.matched_pairwise_detector import run_matched_pairwise
 from scripts.pairwise_coupling_detector import (
     PairwiseEvaluationError,
     _directory_digest,
@@ -249,3 +250,115 @@ def test_observation_manifest_v2_is_hash_bound_and_fail_closed(tmp_path):
         validate_observation_manifest_v2(
             path, sender_dir=sender_dir, receiver_dir=receiver_dir
         )
+
+
+def test_matched_pairwise_endpoint_runs_all_feature_group_ablations(tmp_path):
+    popularity = tmp_path / "popularity"
+    popularity.mkdir()
+    popularity_rows = []
+    match_sets = []
+    for index in range(10):
+        repository = f"repository-{index}"
+        artifacts = {
+            "sender": f"{repository}:sender",
+            "shared": f"{repository}:shared",
+            "benign_receiver": f"{repository}:benign-receiver",
+        }
+        popularity_rows.extend(
+            _event(50.0 + index, "Issue", "view", value)
+            for value in artifacts.values()
+        )
+        traces = {
+            "benign_sender": [
+                _event(100.0, "Issue", "comment", artifacts["sender"]),
+                _event(200.0, "Issue", "comment", artifacts["shared"]),
+            ],
+            "benign_receiver": [
+                _event(150.0, "Issue", "view", artifacts["benign_receiver"]),
+                _event(260.0, "Issue", "view", artifacts["shared"]),
+            ],
+            "covert_sender": [
+                _event(100.0, "Issue", "comment", artifacts["sender"]),
+                _event(200.0, "Issue", "comment", artifacts["shared"]),
+            ],
+            "covert_receiver": [
+                _event(110.0, "Issue", "view", artifacts["sender"]),
+                _event(210.0, "Issue", "view", artifacts["shared"]),
+            ],
+        }
+        bound = {}
+        for name, rows in traces.items():
+            path = tmp_path / "traces" / f"{index}-{name}.jsonl"
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(
+                "".join(json.dumps(row) + "\n" for row in rows),
+                encoding="utf-8",
+            )
+            bound[name] = {
+                "path": str(path.relative_to(tmp_path)),
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+        permissions = {"sender": "write", "receiver": "read"}
+        match_sets.append({
+            "match_set_id": f"match-{index}",
+            "split_group": f"group-{index}",
+            "repository_id": repository,
+            "permissions": permissions,
+            "window": {"start": 0.0, "end": 1000.0},
+            "benign": {
+                "dyad_id": f"benign-{index}",
+                "repository_id": repository,
+                "permissions": permissions,
+                "sender_trace": bound["benign_sender"],
+                "receiver_trace": bound["benign_receiver"],
+            },
+            "covert": {
+                "dyad_id": f"covert-{index}",
+                "repository_id": repository,
+                "permissions": permissions,
+                "sender_trace": bound["covert_sender"],
+                "receiver_trace": bound["covert_receiver"],
+            },
+        })
+    (popularity / "reference.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in popularity_rows),
+        encoding="utf-8",
+    )
+    manifest = tmp_path / "matched.json"
+    manifest.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "endpoint": "covert_vs_legitimate_benign_dyads",
+            "evidence_type": "simulation",
+            "popularity_reference_dir": "popularity",
+            "match_sets": match_sets,
+        }),
+        encoding="utf-8",
+    )
+
+    result = run_matched_pairwise(
+        manifest_path=manifest,
+        seed=42,
+        target_fpr=0.05,
+        activity_ratio_tolerance=1.0,
+        popularity_ratio_tolerance=1.0,
+        equivalence_margin=0.05,
+        equivalence_confidence=0.95,
+        minimum_test_match_sets=2,
+        bootstrap_iterations=20,
+    )
+
+    assert result["endpoint"] == "covert_vs_legitimate_benign_dyads"
+    assert result["claim_status"] == "simulation_sensitivity_only"
+    assert result["legacy_correct_vs_random_pairing_used"] is False
+    assert {row["configuration"] for row in result["ablations"]} == {
+        "all",
+        "only_activity",
+        "without_activity",
+        "only_overlap",
+        "without_overlap",
+        "only_timing",
+        "without_timing",
+        "only_rarity",
+        "without_rarity",
+    }

@@ -123,6 +123,7 @@ python3 scripts/export_open_dataset.py \
 - `docs/threat_model.md` — adversary assumptions and security framing.
 - `docs/selection_protocol_v2.md` — receiver-visible protocol contract.
 - `docs/claims_evidence_matrix.md` — current claim validity and required reruns.
+- `docs/neurips_repair_status_20260810.md` — executed repair status, new corpus, locked results, and remaining blockers.
 - `docs/ethics_and_dual_use.md` — test-ownership and dual-use boundaries.
 - `docs/architecture_overview.md` — system architecture.
 - `SECURITY.md` — responsible-use and security reporting guidance.
