@@ -10,6 +10,9 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from restore_capacity_bundle import sha256_file as bundle_sha256_file
+from restore_capacity_bundle import verify_extracted_tree
+
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REQUIRED_ARMS = {"no_payload", "random_selection", "deploystega", "huffman_gpt2", "mec"}
@@ -116,6 +119,7 @@ def main() -> None:
         required=True,
     )
     parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--bundle-report", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
@@ -158,14 +162,39 @@ def main() -> None:
         if args.manifest is None:
             parser.error("--manifest is required for matched/capacity mode")
         manifest = args.manifest.resolve()
-        if not _inside_project(manifest):
-            raise ValueError("matched/capacity manifest must be inside the checked-out repository")
-        relative = manifest.relative_to(PROJECT_ROOT.resolve())
-        git("ls-files", "--error-unmatch", str(relative))
+        if _inside_project(manifest):
+            relative = manifest.relative_to(PROJECT_ROOT.resolve())
+            git("ls-files", "--error-unmatch", str(relative))
+        else:
+            if args.bundle_report is None or not args.bundle_report.is_file():
+                raise ValueError(
+                    "external matched/capacity manifests require --bundle-report"
+                )
+            bundle_report = json.loads(args.bundle_report.read_text(encoding="utf-8"))
+            if bundle_report.get("status") != "pass":
+                raise ValueError("bundle restoration report did not pass")
+            bundle_root = Path(str(bundle_report["extracted_root"])).resolve()
+            try:
+                manifest.relative_to(bundle_root)
+            except ValueError as exc:
+                raise ValueError("external manifest is outside the verified bundle") from exc
+            verification = verify_extracted_tree(bundle_root)
+            if verification["files_manifest_sha256"] != bundle_report.get(
+                "files_manifest_sha256"
+            ):
+                raise ValueError("bundle report does not match the extracted checksum manifest")
+            if bundle_sha256_file(Path(str(bundle_report["archive"]))) != bundle_report.get(
+                "archive_sha256"
+            ):
+                raise ValueError("bundle report does not match the downloaded archive")
+            report["verified_external_bundle"] = {
+                "archive_sha256": bundle_report["archive_sha256"],
+                **verification,
+            }
         report["corrected_inputs"] = (
             audit_matrix(manifest) if args.mode == "matched" else audit_capacity(manifest)
         )
-    elif args.manifest is not None:
+    elif args.manifest is not None or args.bundle_report is not None:
         raise ValueError("--manifest is only valid for matched/capacity mode")
 
     report["status"] = "pass"
