@@ -19,7 +19,10 @@ import random
 import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
+
+
+CONTENT_WRITE_ACTIONS = frozenset({"edit", "create", "comment", "review"})
 
 
 class HashingReader(io.RawIOBase):
@@ -223,6 +226,27 @@ def normalize_event(event: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def content_slot_count(
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    artifact_class: str | None = None,
+) -> int:
+    """Count real, text-bearing write events eligible for a selection slot."""
+
+    return sum(
+        1
+        for row in rows
+        if str(row.get("action_type") or row.get("action") or "").lower()
+        in CONTENT_WRITE_ACTIONS
+        and bool(str(row.get("semantic_text") or "").strip())
+        and (
+            artifact_class is None
+            or str(row.get("artifact_class") or row.get("artifactClass") or "")
+            == artifact_class
+        )
+    )
+
+
 def _iter_hour(date: str, hour: int) -> tuple[Iterable[dict[str, Any]], dict[str, Any]]:
     url = f"https://data.gharchive.org/{date}-{hour}.json.gz"
     request = urllib.request.Request(url, headers={"User-Agent": "DeployStega-research/1"})
@@ -260,6 +284,8 @@ def collect(
     maximum_events_per_trace: int,
     target_traces_per_window: int,
     seed: int,
+    minimum_content_slots: Mapping[str, int] | None = None,
+    required_artifact_class: str | None = None,
 ) -> dict[str, Any]:
     if output_root.exists() and any(output_root.iterdir()):
         raise ValueError(f"output root is not empty: {output_root}")
@@ -306,6 +332,15 @@ def collect(
             if name < other_name:
                 cross_repositories.update(repositories & other)
 
+    minimum_content_slots = dict(minimum_content_slots or {})
+    unknown_slot_windows = set(minimum_content_slots) - set(windows)
+    if unknown_slot_windows:
+        raise ValueError(
+            f"minimum content slots refer to unknown windows: {sorted(unknown_slot_windows)}"
+        )
+    if any(value < 0 for value in minimum_content_slots.values()):
+        raise ValueError("minimum content slots must be non-negative")
+
     rng = random.Random(seed)
     written: dict[str, Any] = {}
     output_root.mkdir(parents=True, exist_ok=True)
@@ -319,7 +354,14 @@ def collect(
             rows.sort(key=lambda row: (float(row["timestamp"]), row["source_event_id_sha256"]))
             if len(rows) < minimum_events_per_trace:
                 continue
-            eligible.append((actor, rows[:maximum_events_per_trace]))
+            bounded_rows = rows[:maximum_events_per_trace]
+            required_slots = int(minimum_content_slots.get(window_name, 0))
+            if content_slot_count(
+                bounded_rows,
+                artifact_class=required_artifact_class,
+            ) < required_slots:
+                continue
+            eligible.append((actor, bounded_rows))
         rng.shuffle(eligible)
         eligible = eligible[:target_traces_per_window]
         window_dir = output_root / window_name
@@ -355,6 +397,8 @@ def collect(
             "minimum_events_per_trace": minimum_events_per_trace,
             "maximum_events_per_trace": maximum_events_per_trace,
             "target_traces_per_window": target_traces_per_window,
+            "minimum_content_slots": dict(sorted(minimum_content_slots.items())),
+            "required_artifact_class": required_artifact_class,
             "cross_window_actors_excluded": len(cross_actors),
             "cross_window_repositories_excluded": len(cross_repositories),
             "seed": seed,
@@ -382,6 +426,21 @@ def _parse_window(value: str) -> tuple[str, tuple[str, list[int]]]:
     return name, (date, hours)
 
 
+def _parse_window_minimum(value: str) -> tuple[str, int]:
+    try:
+        name, raw_minimum = value.split("=", 1)
+        minimum = int(raw_minimum)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "minimum content slots must be NAME=NON_NEGATIVE_INTEGER"
+        ) from exc
+    if not name or minimum < 0:
+        raise argparse.ArgumentTypeError(
+            "minimum content slots must be NAME=NON_NEGATIVE_INTEGER"
+        )
+    return name, minimum
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--window", action="append", type=_parse_window, required=True)
@@ -389,11 +448,30 @@ def main() -> None:
     parser.add_argument("--minimum-events-per-trace", type=int, default=3)
     parser.add_argument("--maximum-events-per-trace", type=int, default=200)
     parser.add_argument("--target-traces-per-window", type=int, default=300)
+    parser.add_argument(
+        "--minimum-content-slots",
+        action="append",
+        type=_parse_window_minimum,
+        default=[],
+        help=(
+            "per-window minimum real text-bearing write events, expressed as "
+            "NAME=COUNT; useful for capacity-carrier acquisition"
+        ),
+    )
+    parser.add_argument(
+        "--required-artifact-class",
+        help="when set, minimum-content-slots counts only this artifact class",
+    )
     parser.add_argument("--seed", type=int, default=20260810)
     args = parser.parse_args()
     windows = dict(args.window)
-    if set(windows) != {"codebook_train", "development", "evaluation"}:
-        parser.error("exactly codebook_train, development, and evaluation windows are required")
+    if set(windows) not in (
+        {"codebook_train", "development"},
+        {"codebook_train", "development", "evaluation"},
+    ):
+        parser.error(
+            "windows must be codebook_train and development, with optional evaluation"
+        )
     result = collect(
         windows=windows,
         output_root=args.output_root,
@@ -401,6 +479,8 @@ def main() -> None:
         maximum_events_per_trace=args.maximum_events_per_trace,
         target_traces_per_window=args.target_traces_per_window,
         seed=args.seed,
+        minimum_content_slots=dict(args.minimum_content_slots),
+        required_artifact_class=args.required_artifact_class,
     )
     print(json.dumps(result, indent=2))
 
