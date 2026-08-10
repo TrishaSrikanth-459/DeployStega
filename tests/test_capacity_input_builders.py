@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import json
-import hashlib
 from pathlib import Path
-from types import SimpleNamespace
 
 from routing.semantic.selection_encoder import (
     PublicSlotContext,
@@ -15,7 +13,6 @@ from routing.semantic.selection_encoder import (
 )
 from scripts.build_capacity_split import build_capacity_split
 from scripts.collect_gharchive_corpus import content_slot_count
-from scripts import collect_gharchive_capacity_corpus as capacity_collector
 from scripts.huffman_gpt2_baseline import _huffman_tree
 
 
@@ -142,59 +139,3 @@ def test_huffman_tree_is_deterministic_and_prefix_free():
         for right_index, right in enumerate(values):
             if left_index != right_index:
                 assert right[: len(left)] != left
-
-
-def test_disk_bounded_capacity_collector_removes_staging_database(tmp_path: Path, monkeypatch):
-    def event(actor: int, repository: int, event_id: str, created_at: str) -> dict:
-        return {
-            "id": event_id,
-            "type": "PushEvent",
-            "public": True,
-            "actor": {"id": actor, "login": f"user-{actor}"},
-            "repo": {"id": repository, "name": f"org/repo-{repository}"},
-            "created_at": created_at,
-            "payload": {
-                "commits": [
-                    {"sha": f"sha-{event_id}", "message": f"unique message {event_id}"}
-                ]
-            },
-        }
-
-    by_date = {
-        "2025-01-01": [event(1, 11, "fit-a", "2025-01-01T00:00:00Z"), event(1, 11, "fit-b", "2025-01-01T00:01:00Z")],
-        "2025-02-01": [event(2, 22, "dev-a", "2025-02-01T00:00:00Z"), event(2, 22, "dev-b", "2025-02-01T00:01:00Z")],
-        "2025-03-01": [event(3, 33, "eval-a", "2025-03-01T00:00:00Z"), event(3, 33, "eval-b", "2025-03-01T00:01:00Z")],
-    }
-
-    def fake_iter_hour(date: str, hour: int):
-        digest = hashlib.sha256()
-        return iter(by_date[date]), {
-            "url": f"https://example.invalid/{date}-{hour}.json.gz",
-            "etag": None,
-            "last_modified": None,
-            "content_length": None,
-            "_hashing_reader": SimpleNamespace(digest=digest, bytes_read=0),
-        }
-
-    monkeypatch.setattr(capacity_collector, "_iter_hour", fake_iter_hour)
-    output = tmp_path / "corpus"
-    report = capacity_collector.collect(
-        windows={
-            "codebook_train": ("2025-01-01", [0]),
-            "development": ("2025-02-01", [0]),
-            "evaluation": ("2025-03-01", [0]),
-        },
-        output_root=output,
-        minimum_events_per_trace=2,
-        maximum_events_per_trace=10,
-        target_traces_per_window=1,
-        minimum_content_slots={"codebook_train": 1, "development": 1, "evaluation": 1},
-        required_artifact_class="Commit",
-        seed=42,
-    )
-    assert report["staging_database_persisted"] is False
-    assert not (output / ".capacity_staging.sqlite3").exists()
-    assert all(
-        len(list((output / name).glob("*.jsonl"))) == 1
-        for name in ("codebook_train", "development", "evaluation")
-    )

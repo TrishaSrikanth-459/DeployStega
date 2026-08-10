@@ -2,10 +2,10 @@
 """Disk-bounded GH Archive acquisition for high-capacity carrier traces.
 
 The general corpus collector keeps an in-memory actor map and is appropriate
-for bounded hours.  This capacity collector instead stages normalized rows in
-a temporary SQLite database, computes cross-window exclusions and eligibility
-there, writes only the selected traces, and deletes the staging database.  Raw
-GH Archive files are hashed while streaming and are never persisted.
+for bounded hours. This capacity collector makes three hash-bound streaming
+passes while storing only identity pairs, ordered eligibility metadata, and
+finally the selected row bodies. It deletes the staging database afterward.
+Raw GH Archive files are hashed while streaming and are never persisted.
 """
 
 from __future__ import annotations
@@ -45,39 +45,29 @@ def _connect(path: Path) -> sqlite3.Connection:
     connection.execute("PRAGMA cache_size=-131072")
     connection.execute(
         """
-        CREATE TABLE events (
+        CREATE TABLE actor_repository (
             window_name TEXT NOT NULL,
             actor_id TEXT NOT NULL,
             repository_id TEXT NOT NULL,
-            timestamp REAL NOT NULL,
-            event_order TEXT NOT NULL,
-            content_slot INTEGER NOT NULL,
-            row_blob BLOB NOT NULL
-        )
+            PRIMARY KEY (window_name, actor_id, repository_id)
+        ) WITHOUT ROWID
         """
     )
     return connection
 
 
-def _compressed_row(row: dict[str, Any]) -> bytes:
-    return zlib.compress(
-        json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
-        level=1,
-    )
-
-
-def _flush(connection: sqlite3.Connection, rows: list[tuple[Any, ...]]) -> None:
+def _flush_identities(connection: sqlite3.Connection, rows: list[tuple[str, str, str]]) -> None:
     if not rows:
         return
     connection.executemany(
-        "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO actor_repository VALUES (?, ?, ?)",
         rows,
     )
     connection.commit()
     rows.clear()
 
 
-def _stream_windows(
+def _stream_identity_pass(
     connection: sqlite3.Connection,
     *,
     windows: dict[str, tuple[str, list[int]]],
@@ -85,7 +75,7 @@ def _stream_windows(
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     provenance: list[dict[str, Any]] = []
     raw_counts: dict[str, int] = {}
-    batch: list[tuple[Any, ...]] = []
+    batch: list[tuple[str, str, str]] = []
     for window_name, (date, hours) in windows.items():
         window_events = 0
         window_rows = 0
@@ -102,15 +92,11 @@ def _stream_windows(
                             window_name,
                             str(row["actor_id"]),
                             str(row["repository_id"]),
-                            float(row["timestamp"]),
-                            str(row["source_event_id_sha256"]),
-                            int(content_slot_count([row], artifact_class=artifact_class) == 1),
-                            _compressed_row(row),
                         )
                     )
                     if len(batch) >= 10000:
-                        _flush(connection, batch)
-            _flush(connection, batch)
+                        _flush_identities(connection, batch)
+            _flush_identities(connection, batch)
             hashing = source.pop("_hashing_reader")
             source.update(
                 {
@@ -132,20 +118,21 @@ def _stream_windows(
 def _build_exclusions(connection: sqlite3.Connection) -> dict[str, int]:
     connection.executescript(
         """
-        CREATE INDEX events_actor_window ON events(actor_id, window_name);
-        CREATE INDEX events_repository_window ON events(repository_id, window_name);
-        CREATE INDEX events_window_actor_time ON events(window_name, actor_id, timestamp, event_order);
+        CREATE INDEX identity_actor_window
+        ON actor_repository(actor_id, window_name);
+        CREATE INDEX identity_repository_window
+        ON actor_repository(repository_id, window_name);
 
         CREATE TABLE cross_actor AS
         SELECT actor_id
-        FROM events
+        FROM actor_repository
         GROUP BY actor_id
         HAVING COUNT(DISTINCT window_name) > 1;
         CREATE UNIQUE INDEX cross_actor_id ON cross_actor(actor_id);
 
         CREATE TABLE cross_repository AS
         SELECT repository_id
-        FROM events
+        FROM actor_repository
         GROUP BY repository_id
         HAVING COUNT(DISTINCT window_name) > 1;
         CREATE UNIQUE INDEX cross_repository_id ON cross_repository(repository_id);
@@ -153,8 +140,8 @@ def _build_exclusions(connection: sqlite3.Connection) -> dict[str, int]:
         CREATE TABLE excluded_actor AS
         SELECT actor_id FROM cross_actor
         UNION
-        SELECT DISTINCT events.actor_id
-        FROM events
+        SELECT DISTINCT actor_repository.actor_id
+        FROM actor_repository
         INNER JOIN cross_repository USING (repository_id);
         CREATE UNIQUE INDEX excluded_actor_id ON excluded_actor(actor_id);
         """
@@ -169,6 +156,125 @@ def _build_exclusions(connection: sqlite3.Connection) -> dict[str, int]:
             connection.execute("SELECT COUNT(*) FROM excluded_actor").fetchone()[0]
         ),
     }
+
+
+def _release_identity_tables(connection: sqlite3.Connection) -> None:
+    connection.executescript(
+        """
+        DROP INDEX identity_actor_window;
+        DROP INDEX identity_repository_window;
+        DROP TABLE actor_repository;
+        DROP TABLE cross_actor;
+        DROP TABLE cross_repository;
+        """
+    )
+    connection.commit()
+
+
+def _create_clean_events(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE clean_events (
+            window_name TEXT NOT NULL,
+            actor_id TEXT NOT NULL,
+            timestamp REAL NOT NULL,
+            event_order TEXT NOT NULL,
+            row_sequence INTEGER NOT NULL,
+            content_slot INTEGER NOT NULL,
+            PRIMARY KEY (window_name, actor_id, timestamp, event_order, row_sequence)
+        ) WITHOUT ROWID
+        """
+    )
+    connection.execute(
+        """
+        CREATE TEMP TABLE incoming_clean_events (
+            window_name TEXT NOT NULL,
+            actor_id TEXT NOT NULL,
+            timestamp REAL NOT NULL,
+            event_order TEXT NOT NULL,
+            row_sequence INTEGER NOT NULL,
+            content_slot INTEGER NOT NULL
+        )
+        """
+    )
+    connection.commit()
+
+
+def _flush_clean_events(connection: sqlite3.Connection, rows: list[tuple[Any, ...]]) -> None:
+    if not rows:
+        return
+    connection.executemany(
+        "INSERT INTO incoming_clean_events VALUES (?, ?, ?, ?, ?, ?)", rows
+    )
+    connection.execute(
+        """
+        INSERT INTO clean_events
+        SELECT incoming.*
+        FROM incoming_clean_events AS incoming
+        LEFT JOIN excluded_actor AS excluded USING (actor_id)
+        WHERE excluded.actor_id IS NULL
+        """
+    )
+    connection.execute("DELETE FROM incoming_clean_events")
+    connection.commit()
+    rows.clear()
+
+
+def _stream_clean_event_pass(
+    connection: sqlite3.Connection,
+    *,
+    windows: dict[str, tuple[str, list[int]]],
+    artifact_class: str,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    _create_clean_events(connection)
+    provenance: list[dict[str, Any]] = []
+    raw_counts: dict[str, int] = {}
+    batch: list[tuple[Any, ...]] = []
+    row_sequence = 0
+    for window_name, (date, hours) in windows.items():
+        window_events = 0
+        window_rows = 0
+        for hour in hours:
+            events, source = _iter_hour(date, hour)
+            source_events = 0
+            source_rows = 0
+            for event in events:
+                source_events += 1
+                for row in normalize_event(event):
+                    source_rows += 1
+                    row_sequence += 1
+                    batch.append(
+                        (
+                            window_name,
+                            str(row["actor_id"]),
+                            float(row["timestamp"]),
+                            str(row["source_event_id_sha256"]),
+                            row_sequence,
+                            int(
+                                content_slot_count([row], artifact_class=artifact_class)
+                                == 1
+                            ),
+                        )
+                    )
+                    if len(batch) >= 10000:
+                        _flush_clean_events(connection, batch)
+            _flush_clean_events(connection, batch)
+            hashing = source.pop("_hashing_reader")
+            source.update(
+                {
+                    "compressed_sha256": hashing.digest.hexdigest(),
+                    "compressed_bytes_streamed": hashing.bytes_read,
+                    "events": source_events,
+                    "normalized_rows": source_rows,
+                    "window": window_name,
+                }
+            )
+            provenance.append(source)
+            window_events += source_events
+            window_rows += source_rows
+        raw_counts[f"{window_name}.events"] = window_events
+        raw_counts[f"{window_name}.normalized_rows"] = window_rows
+    return provenance, raw_counts
 
 
 def _eligible_actors(
@@ -186,11 +292,10 @@ def _eligible_actors(
                 content_slot,
                 ROW_NUMBER() OVER (
                     PARTITION BY actor_id
-                    ORDER BY timestamp, event_order
+                    ORDER BY timestamp, event_order, row_sequence
                 ) AS row_number
-            FROM events
+            FROM clean_events
             WHERE window_name = ?
-              AND actor_id NOT IN (SELECT actor_id FROM excluded_actor)
         )
         SELECT actor_id
         FROM ranked
@@ -208,45 +313,154 @@ def _eligible_actors(
     ]
 
 
-def _write_selected(
+def _compressed_row(row: dict[str, Any]) -> bytes:
+    return zlib.compress(
+        json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+        level=1,
+    )
+
+
+def _flush_selected_rows(connection: sqlite3.Connection, rows: list[tuple[Any, ...]]) -> None:
+    if not rows:
+        return
+    connection.executemany(
+        "INSERT INTO selected_rows VALUES (?, ?, ?, ?, ?, ?, ?)", rows
+    )
+    connection.commit()
+    rows.clear()
+
+
+def _write_selected_pass(
     connection: sqlite3.Connection,
     *,
+    windows: dict[str, tuple[str, list[int]]],
     output_root: Path,
-    window_name: str,
-    actors: list[str],
+    selected_actors: dict[str, list[str]],
     maximum_events: int,
-) -> dict[str, int]:
-    window_dir = output_root / window_name
-    window_dir.mkdir(parents=True, exist_ok=True)
-    total_events = 0
-    total_text = 0
-    total_slots = 0
-    for index, actor_id in enumerate(actors):
-        rows = connection.execute(
-            """
-            SELECT row_blob, content_slot
-            FROM events
-            WHERE window_name = ? AND actor_id = ?
-            ORDER BY timestamp, event_order
-            LIMIT ?
-            """,
-            (window_name, actor_id, maximum_events),
-        )
-        output_path = window_dir / f"trace_{index:06d}.jsonl"
-        with output_path.open("w", encoding="utf-8") as handle:
-            for epoch, (blob, content_slot) in enumerate(rows):
-                row = json.loads(zlib.decompress(blob).decode("utf-8"))
-                row["epoch"] = epoch
-                handle.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
-                total_events += 1
-                total_text += int(bool(str(row.get("semantic_text") or "").strip()))
-                total_slots += int(content_slot)
-    return {
-        "traces": len(actors),
-        "events": total_events,
-        "events_with_text": total_text,
-        "eligible_content_slots": total_slots,
+    artifact_class: str,
+) -> tuple[dict[str, dict[str, int]], list[dict[str, Any]], dict[str, int]]:
+    actor_indexes: dict[str, dict[str, int]] = {}
+    stats = {
+        name: {
+            "traces": len(actors),
+            "events": 0,
+            "events_with_text": 0,
+            "eligible_content_slots": 0,
+        }
+        for name, actors in selected_actors.items()
     }
+    for window_name, actors in selected_actors.items():
+        window_dir = output_root / window_name
+        window_dir.mkdir(parents=True, exist_ok=True)
+        actor_indexes[window_name] = {actor: index for index, actor in enumerate(actors)}
+    connection.execute("DROP TABLE clean_events")
+    connection.execute(
+        """
+        CREATE TABLE selected_rows (
+            window_name TEXT NOT NULL,
+            actor_id TEXT NOT NULL,
+            timestamp REAL NOT NULL,
+            event_order TEXT NOT NULL,
+            row_sequence INTEGER NOT NULL,
+            content_slot INTEGER NOT NULL,
+            row_blob BLOB NOT NULL,
+            PRIMARY KEY (window_name, actor_id, timestamp, event_order, row_sequence)
+        ) WITHOUT ROWID
+        """
+    )
+    connection.commit()
+    provenance: list[dict[str, Any]] = []
+    raw_counts: dict[str, int] = {}
+    batch: list[tuple[Any, ...]] = []
+    row_sequence = 0
+    for window_name, (date, hours) in windows.items():
+        window_events = 0
+        window_rows = 0
+        for hour in hours:
+            events, source = _iter_hour(date, hour)
+            source_events = 0
+            source_rows = 0
+            for event in events:
+                source_events += 1
+                for row in normalize_event(event):
+                    source_rows += 1
+                    row_sequence += 1
+                    actor_id = str(row["actor_id"])
+                    if actor_id not in actor_indexes[window_name]:
+                        continue
+                    batch.append(
+                        (
+                            window_name,
+                            actor_id,
+                            float(row["timestamp"]),
+                            str(row["source_event_id_sha256"]),
+                            row_sequence,
+                            int(
+                                content_slot_count([row], artifact_class=artifact_class)
+                                == 1
+                            ),
+                            _compressed_row(row),
+                        )
+                    )
+                    if len(batch) >= 10000:
+                        _flush_selected_rows(connection, batch)
+            _flush_selected_rows(connection, batch)
+            hashing = source.pop("_hashing_reader")
+            source.update(
+                {
+                    "compressed_sha256": hashing.digest.hexdigest(),
+                    "compressed_bytes_streamed": hashing.bytes_read,
+                    "events": source_events,
+                    "normalized_rows": source_rows,
+                    "window": window_name,
+                }
+            )
+            provenance.append(source)
+            window_events += source_events
+            window_rows += source_rows
+        raw_counts[f"{window_name}.events"] = window_events
+        raw_counts[f"{window_name}.normalized_rows"] = window_rows
+
+    for window_name, actors in selected_actors.items():
+        for index, actor_id in enumerate(actors):
+            rows = connection.execute(
+                """
+                SELECT row_blob, content_slot
+                FROM selected_rows
+                WHERE window_name = ? AND actor_id = ?
+                ORDER BY timestamp, event_order, row_sequence
+                LIMIT ?
+                """,
+                (window_name, actor_id, maximum_events),
+            )
+            output_path = output_root / window_name / f"trace_{index:06d}.jsonl"
+            with output_path.open("w", encoding="utf-8") as handle:
+                for epoch, (blob, content_slot) in enumerate(rows):
+                    row = json.loads(zlib.decompress(blob).decode("utf-8"))
+                    row["epoch"] = epoch
+                    handle.write(
+                        json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n"
+                    )
+                    stats[window_name]["events"] += 1
+                    stats[window_name]["events_with_text"] += int(
+                        bool(str(row.get("semantic_text") or "").strip())
+                    )
+                    stats[window_name]["eligible_content_slots"] += int(content_slot)
+    return stats, provenance, raw_counts
+
+
+def _provenance_signature(provenance: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+    return [
+        (
+            item["window"],
+            item["url"],
+            item["compressed_sha256"],
+            item["compressed_bytes_streamed"],
+            item["events"],
+            item["normalized_rows"],
+        )
+        for item in provenance
+    ]
 
 
 def collect(
@@ -268,15 +482,25 @@ def collect(
     staging_path = output_root / ".capacity_staging.sqlite3"
     connection = _connect(staging_path)
     try:
-        provenance, raw_counts = _stream_windows(
+        provenance, raw_counts = _stream_identity_pass(
             connection,
             windows=windows,
             artifact_class=required_artifact_class,
         )
         exclusions = _build_exclusions(connection)
+        _release_identity_tables(connection)
+        eligibility_provenance, eligibility_raw_counts = _stream_clean_event_pass(
+            connection,
+            windows=windows,
+            artifact_class=required_artifact_class,
+        )
+        if _provenance_signature(eligibility_provenance) != _provenance_signature(provenance):
+            raise ValueError("GH Archive content changed between identity and eligibility passes")
+        if eligibility_raw_counts != raw_counts:
+            raise ValueError("GH Archive row counts changed between acquisition passes")
         rng = random.Random(seed)
-        written = {}
         eligibility = {}
+        selected_actors: dict[str, list[str]] = {}
         for window_name in windows:
             eligible = _eligible_actors(
                 connection,
@@ -293,13 +517,19 @@ def collect(
                     f"{window_name} has {len(selected)} eligible identity-clean actors; "
                     f"requires {target_traces_per_window}"
                 )
-            written[window_name] = _write_selected(
-                connection,
-                output_root=output_root,
-                window_name=window_name,
-                actors=selected,
-                maximum_events=maximum_events_per_trace,
-            )
+            selected_actors[window_name] = selected
+        written, writing_provenance, writing_raw_counts = _write_selected_pass(
+            connection,
+            windows=windows,
+            output_root=output_root,
+            selected_actors=selected_actors,
+            maximum_events=maximum_events_per_trace,
+            artifact_class=required_artifact_class,
+        )
+        if _provenance_signature(writing_provenance) != _provenance_signature(provenance):
+            raise ValueError("GH Archive content changed between identity and writing passes")
+        if writing_raw_counts != raw_counts:
+            raise ValueError("GH Archive row counts changed during selected-trace writing")
         manifest = {
             "schema_version": 2,
             "source": "GH Archive public GitHub event stream",
@@ -307,7 +537,12 @@ def collect(
             "raw_archives_persisted": False,
             "staging_database_persisted": False,
             "pseudonymization": "domain-separated SHA-256 of public numeric actor/repository IDs",
-            "collection_algorithm": "disk_bounded_single_pass_sqlite_selection",
+            "collection_algorithm": "disk_bounded_three_pass_sqlite_metadata_selection",
+            "acquisition_passes": {
+                "identity_repository": "verified",
+                "ordered_slot_eligibility": "verified_against_identity_pass",
+                "selected_trace_writing": "verified_against_identity_pass",
+            },
             "windows": {
                 name: {"date": date, "hours_utc": hours}
                 for name, (date, hours) in windows.items()
