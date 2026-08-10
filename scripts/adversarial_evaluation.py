@@ -100,6 +100,7 @@ from features.routing.shared_access_topology import SharedAccessTopologyFeatureE
 from features.extractor import FeatureExtractor
 from features.pipeline import FeatureExtractionPipeline
 from scripts.experiment_context import load_experiment_context
+from scripts.semantic_disk_cache import SemanticCacheRecord, SemanticDiskCache
 
 
 NUMERIC_STAT_COUNT = 12
@@ -225,6 +226,7 @@ class SemanticFeatureExtractor(FeatureExtractor):
         "_emb_cache",
         "_cache_namespace",
         "_normalization_mode",
+        "_disk_cache",
     )
 
     def __init__(
@@ -233,6 +235,7 @@ class SemanticFeatureExtractor(FeatureExtractor):
         *,
         lm_revision: str = "",
         embedding_revision: str = "",
+        semantic_cache_path: str = "",
     ):
         cfg = SEMANTIC_MODULE.Config()
         # Keep runtime somewhat sane for dataset-level extraction.
@@ -265,6 +268,11 @@ class SemanticFeatureExtractor(FeatureExtractor):
             )
         )
         self._normalization_mode = normalization_mode
+        self._disk_cache = (
+            SemanticDiskCache(Path(semantic_cache_path))
+            if semantic_cache_path
+            else None
+        )
 
     @property
     def name(self) -> str:
@@ -350,9 +358,29 @@ class SemanticFeatureExtractor(FeatureExtractor):
     def _cache_key(self, text: str) -> Tuple[str, str]:
         return self._cache_namespace, text
 
+    def close(self) -> None:
+        if self._disk_cache is not None:
+            self._disk_cache.close()
+            self._disk_cache = None
+
     def _cached_semantic_arrays(self, df: pd.DataFrame) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         texts = df["text"].tolist()
         unique_texts = list(dict.fromkeys(texts))
+
+        if self._disk_cache is not None:
+            for text, record in self._disk_cache.load_many(
+                self._cache_namespace,
+                unique_texts,
+            ).items():
+                key = self._cache_key(text)
+                if record.ppl is not None:
+                    self._ppl_cache[key] = record.ppl
+                if record.ntok is not None:
+                    self._ntok_cache[key] = record.ntok
+                if record.kl is not None:
+                    self._kl_cache[key] = record.kl
+                if record.embedding is not None:
+                    self._emb_cache[key] = record.embedding
 
         skip_lm = self._normalization_mode in {"drop_lm", "drop_lm_length"}
         if skip_lm:
@@ -378,6 +406,14 @@ class SemanticFeatureExtractor(FeatureExtractor):
                     key = self._cache_key(text)
                     self._ppl_cache[key] = float(ppl)
                     self._ntok_cache[key] = int(ntok)
+                if self._disk_cache is not None:
+                    self._disk_cache.upsert_many(
+                        self._cache_namespace,
+                        {
+                            text: SemanticCacheRecord(ppl=float(ppl), ntok=int(ntok))
+                            for text, ppl, ntok in zip(missing_lm, ppls, ntoks)
+                        },
+                    )
 
             missing_kl = sorted(
                 (
@@ -392,6 +428,14 @@ class SemanticFeatureExtractor(FeatureExtractor):
                 kls = SEMANTIC_MODULE.compute_kl(missing_df, self._cfg)
                 for text, kl in zip(missing_kl, kls):
                     self._kl_cache[self._cache_key(text)] = float(kl)
+                if self._disk_cache is not None:
+                    self._disk_cache.upsert_many(
+                        self._cache_namespace,
+                        {
+                            text: SemanticCacheRecord(kl=float(kl))
+                            for text, kl in zip(missing_kl, kls)
+                        },
+                    )
 
         missing_emb = sorted(
             (
@@ -413,6 +457,16 @@ class SemanticFeatureExtractor(FeatureExtractor):
                 embs = SEMANTIC_MODULE.compute_embeddings(missing_df, self._cfg)
                 for text, emb in zip(missing_emb, embs):
                     self._emb_cache[self._cache_key(text)] = np.asarray(emb, dtype=np.float32)
+                if self._disk_cache is not None:
+                    self._disk_cache.upsert_many(
+                        self._cache_namespace,
+                        {
+                            text: SemanticCacheRecord(
+                                embedding=np.asarray(emb, dtype=np.float32)
+                            )
+                            for text, emb in zip(missing_emb, embs)
+                        },
+                    )
 
         keys = [self._cache_key(text) for text in texts]
         ppls = np.array([self._ppl_cache[key] for key in keys], dtype=np.float64)
@@ -663,6 +717,16 @@ def parse_args() -> argparse.Namespace:
         help="Immutable Hugging Face commit for the sentence embedding model",
     )
     parser.add_argument(
+        "--semantic-cache-path",
+        default="",
+        help="Optional SQLite cache for deterministic semantic transforms",
+    )
+    parser.add_argument(
+        "--max-files-per-class",
+        type=int,
+        help="Diagnostic/smoke limit applied deterministically within each class",
+    )
+    parser.add_argument(
         "--allow-schema-mismatch",
         action="store_true",
         help="Legacy diagnostic only: allow class-specific feature schemas",
@@ -901,6 +965,7 @@ def get_extractors(
     *,
     semantic_lm_revision: str = "",
     semantic_embedding_revision: str = "",
+    semantic_cache_path: str = "",
 ) -> list:
     behavioral = [
         TimingFeatureExtractor(),
@@ -922,6 +987,7 @@ def get_extractors(
             normalization_mode=normalization_mode,
             lm_revision=semantic_lm_revision,
             embedding_revision=semantic_embedding_revision,
+            semantic_cache_path=semantic_cache_path,
         )
     ]
 
@@ -2123,6 +2189,18 @@ def length_ablation_auc(
 # ----------------------------------------------------------------------
 def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     entries = build_file_entries(args.benign_dir, args.covert_dir, args.group_key)
+    max_files_per_class = getattr(args, "max_files_per_class", None)
+    if max_files_per_class is not None:
+        if int(max_files_per_class) < 10:
+            raise ValueError("--max-files-per-class must be at least 10")
+        entries = [
+            entry
+            for label in sorted({entry.label for entry in entries})
+            for entry in sorted(
+                (candidate for candidate in entries if candidate.label == label),
+                key=lambda candidate: str(candidate.path),
+            )[: int(max_files_per_class)]
+        ]
     sanitization = input_sanitization_report(entries)
     trainval_entries, test_entries = split_entries_by_group(
         entries, args.test_size, args.seed, "train/test"
@@ -2152,11 +2230,13 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     semantic_embedding_revision = str(
         getattr(args, "semantic_embedding_revision", "") or ""
     ).strip()
+    semantic_cache_path = str(getattr(args, "semantic_cache_path", "") or "").strip()
     extractors = get_extractors(
         args.features,
         normalization_mode=normalization_mode,
         semantic_lm_revision=semantic_lm_revision,
         semantic_embedding_revision=semantic_embedding_revision,
+        semantic_cache_path=semantic_cache_path,
     )
     use_progress = not args.no_progress
     effective_workers = args.workers
@@ -2358,6 +2438,7 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
             },
         },
         "semantic_prewarm": semantic_prewarm,
+        "max_files_per_class": max_files_per_class,
         "feature_schema_parity": schema_parity,
         "input_sanitization": sanitization,
         "feature_dim": int(X_fit.shape[1]),

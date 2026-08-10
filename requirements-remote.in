@@ -1,0 +1,16 @@
+# Minimal CPU environment for the repaired remote evaluator and its tests.
+numpy>=1.26,<3
+pandas>=2.2,<4
+scipy>=1.12,<2
+scikit-learn>=1.4,<2
+joblib>=1.3,<2
+matplotlib>=3.8,<4
+seaborn>=0.13,<1
+torch>=2.2,<3
+transformers>=4.40,<6
+sentence-transformers>=3,<6
+nltk>=3.8,<4
+requests>=2.31,<3
+tqdm>=4.66,<5
+pytest>=8.2,<9
+mec @ git+https://github.com/ssokota/mec.git@e56ad6619498914fe289d91516febb1fa3be050f

@@ -286,6 +286,7 @@ def run_matrix(
     allow_incomplete: bool,
     semantic_lm_revision: str,
     semantic_embedding_revision: str,
+    semantic_cache_path: str,
     equivalence_margin: float,
     minimum_test_groups: int,
 ) -> Dict[str, Any]:
@@ -344,6 +345,7 @@ def run_matrix(
                     allow_schema_mismatch=False,
                     semantic_lm_revision=semantic_lm_revision,
                     semantic_embedding_revision=semantic_embedding_revision,
+                    semantic_cache_path=semantic_cache_path,
                 )
                 result = run_engineered_evaluation(arguments)
                 names = json.loads((output_dir / "feature_names.json").read_text(encoding="utf-8"))
@@ -425,6 +427,7 @@ def run_matrix(
             "lm": semantic_lm_revision or None,
             "embedding": semantic_embedding_revision or None,
         },
+        "semantic_cache_path": semantic_cache_path or None,
         "runs": runs,
         "paired_auc_differences": paired_differences,
     }
@@ -454,6 +457,7 @@ def main() -> None:
     parser.add_argument("--manifest-path", default="experiments/experiment_manifest.json")
     parser.add_argument("--semantic-lm-revision", default="")
     parser.add_argument("--semantic-embedding-revision", default="")
+    parser.add_argument("--semantic-cache-path", default="")
     parser.add_argument("--equivalence-margin", type=float, default=0.05)
     parser.add_argument("--minimum-test-groups", type=int, default=100)
     parser.add_argument("--allow-incomplete-matrix", action="store_true")
@@ -479,6 +483,7 @@ def main() -> None:
         allow_incomplete=args.allow_incomplete_matrix,
         semantic_lm_revision=args.semantic_lm_revision,
         semantic_embedding_revision=args.semantic_embedding_revision,
+        semantic_cache_path=args.semantic_cache_path,
         equivalence_margin=args.equivalence_margin,
         minimum_test_groups=args.minimum_test_groups,
     )
