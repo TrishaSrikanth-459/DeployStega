@@ -13,7 +13,7 @@ from routing.semantic.selection_encoder import (
 )
 from scripts.build_capacity_split import build_capacity_split
 from scripts.collect_gharchive_corpus import content_slot_count
-from scripts.huffman_gpt2_baseline import _huffman_tree
+from scripts.huffman_gpt2_baseline import _huffman_tree, _stored_huffman_text
 
 
 def _write_trace(path: Path, *, actor: str, repository: str, timestamp: float, texts: list[str]) -> None:
@@ -139,3 +139,8 @@ def test_huffman_tree_is_deterministic_and_prefix_free():
         for right_index, right in enumerate(values):
             if left_index != right_index:
                 assert right[: len(left)] != left
+
+
+def test_huffman_decoder_preserves_gpt2_whitespace_tokens():
+    text = " leading and trailing whitespace \n"
+    assert _stored_huffman_text({"semantic_text": text}) == text

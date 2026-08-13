@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "amendment_type": "outcome_blind_reversible_transport_correction",
+  "parent_preregistration": "docs/preregistration_capacity_final_v1.json",
+  "date_utc": "2026-08-13",
+  "failed_run_id": 31602612633,
+  "failure_stage": "development capacity-arm materialization and independent decoding",
+  "capacity_detector_outcomes_available_before_amendment": false,
+  "complete_capacity_matrix_outcomes_available_before_amendment": false,
+  "one_shot_final_detector_outcome_available_before_amendment": false,
+  "observed_failure": {
+    "arm": "huffman_gpt2",
+    "cause": "The independent decoder used a general semantic-text accessor that strips leading and trailing whitespace. GPT-2 uses a byte-level tokenizer for which that whitespace is token content, so the serialized carrier text no longer re-tokenized to the sender's token sequence.",
+    "effect": "The development Huffman-GPT-2 round trip failed closed before final-arm generation, complete-matrix audit, or detector evaluation."
+  },
+  "correction": {
+    "implementation_change": "Read the canonical semantic_text field exactly as serialized for Huffman-GPT-2 independent decoding, rejecting missing, empty, non-string, or NUL-containing values.",
+    "scientific_settings_changed": false,
+    "source_dates_changed": false,
+    "splits_changed": false,
+    "capacities_changed": false,
+    "payloads_changed": false,
+    "models_or_revisions_changed": false,
+    "seeds_changed": false,
+    "detector_changed": false,
+    "equivalence_criterion_changed": false
+  },
+  "one_shot_final_status": "unspent_for_capacity_detector_outcomes",
+  "interpretation": "This corrects loss of information at a reversible channel boundary. It does not tune the channel or detector against development or final outcomes."
+}

@@ -83,6 +83,25 @@ def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
             handle.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
+def _stored_huffman_text(row: Mapping[str, Any]) -> str:
+    """Return the exact GPT-2 text persisted by the sender.
+
+    GPT-2's byte-level tokenizer treats leading and trailing whitespace as
+    token content.  The general ``event_text`` accessor deliberately strips
+    surrounding whitespace for semantic matching, so it cannot be used by a
+    reversible token-channel decoder.
+    """
+
+    if "semantic_text" not in row:
+        raise ValueError("Huffman observation has no canonical semantic_text field")
+    value = row["semantic_text"]
+    if value is None or not isinstance(value, str) or not value:
+        raise ValueError("Huffman observation has empty or non-string semantic_text")
+    if "\x00" in value:
+        raise ValueError("Huffman observation contains a NUL byte")
+    return value
+
+
 def _slot_indices(rows: Sequence[Mapping[str, Any]], artifact_class: str, slots: int) -> list[int]:
     indices = [
         index
@@ -315,7 +334,12 @@ def decode(
         )
         recovered: list[int] = []
         for row_index, length in zip(indices, lengths):
-            recovered.extend(codec.decode_slot(event_text(rows[row_index]), useful_bits=length))
+            recovered.extend(
+                codec.decode_slot(
+                    _stored_huffman_text(rows[row_index]),
+                    useful_bits=length,
+                )
+            )
         payload = _bytes(recovered)
         digest = hashlib.sha256(payload).hexdigest()
         records.append(
