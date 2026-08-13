@@ -21,12 +21,34 @@ jobs:
   preserve:
     if: >-
       github.event.workflow_run.id == 31732838868 &&
-      github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_sha == '54c3283aefc89c0f8b0b9605d4dcf39d5c4d405e'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Locate final or partial result artifact
+        id: locate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -euo pipefail
+          artifact_json="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$TARGET_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == "capacity-results-'"$TARGET_RUN_ID"'")')"
+          if [[ -z "$artifact_json" ]]; then
+            if [[ "$RESULT_RUN_CONCLUSION" == success ]]; then
+              echo "Successful final run is missing its required result artifact." >&2
+              exit 1
+            fi
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No capacity result artifact exists; detector evaluation did not publish outcomes."
+            exit 0
+          fi
+          printf '%s\n' "$artifact_json" > "$RUNNER_TEMP/source-actions-artifact.json"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
       - name: Download exact final result artifact
+        if: steps.locate.outputs.found == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: capacity-results-${{ env.TARGET_RUN_ID }}
@@ -35,14 +57,19 @@ jobs:
           run-id: ${{ env.TARGET_RUN_ID }}
 
       - name: Verify expected result structure and package immutably
+        if: steps.locate.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          RESULT_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
           set -euo pipefail
           result_root="$RUNNER_TEMP/capacity-results"
-          test -f "$result_root/evaluation/capacity_results.json"
-          test -f "$result_root/input-audit.json"
-          test -f "$result_root/provenance.json"
+          test -n "$(find "$result_root" -type f -print -quit)"
+          if [[ "$RESULT_RUN_CONCLUSION" == success ]]; then
+            test -f "$result_root/evaluation/capacity_results.json"
+            test -f "$result_root/input-audit.json"
+            test -f "$result_root/provenance.json"
+          fi
 
           cd "$result_root"
           find . -type f ! -name files.sha256 -print0 \
@@ -56,15 +83,13 @@ jobs:
           bundle_sha256="$(sha256sum "$bundle" | cut -d' ' -f1)"
           bundle_size="$(stat -c '%s' "$bundle")"
 
-          artifact_json="$(gh api \
-            "repos/$GITHUB_REPOSITORY/actions/runs/$TARGET_RUN_ID/artifacts" \
-            --jq '.artifacts[] | select(.name == "capacity-results-'"$TARGET_RUN_ID"'")')"
-          test -n "$artifact_json"
+          artifact_json="$(cat "$RUNNER_TEMP/source-actions-artifact.json")"
 
           jq -n \
             --argjson schema_version 1 \
             --arg result_run_id "$TARGET_RUN_ID" \
             --arg result_run_url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$TARGET_RUN_ID" \
+            --arg result_run_conclusion "$RESULT_RUN_CONCLUSION" \
             --arg source_commit "$TARGET_SOURCE_COMMIT" \
             --arg release_tag "capacity-final-results-run-$TARGET_RUN_ID" \
             --arg bundle_name "$(basename "$bundle")" \
@@ -73,9 +98,13 @@ jobs:
             --argjson actions_artifact "$artifact_json" \
             '{
               schema_version: $schema_version,
-              status: "preserved_after_successful_one_shot_final",
+              status: (if $result_run_conclusion == "success"
+                then "preserved_after_successful_one_shot_final"
+                else "preserved_partial_artifact_after_failed_one_shot_final"
+                end),
               result_run_id: $result_run_id,
               result_run_url: $result_run_url,
+              result_run_conclusion: $result_run_conclusion,
               source_commit: $source_commit,
               release_tag: $release_tag,
               bundle: {
@@ -90,8 +119,10 @@ jobs:
             > "$RUNNER_TEMP/final-result-archive.sha256"
 
       - name: Publish private durable result release
+        if: steps.locate.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          RESULT_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
           set -euo pipefail
           tag="capacity-final-results-run-$TARGET_RUN_ID"
@@ -106,9 +137,10 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$TARGET_SOURCE_COMMIT" \
             --title "DeployStega final capacity results — run $TARGET_RUN_ID" \
-            --notes "Immutable preservation of the successful preregistered one-shot five-arm final capacity evaluation. See the attached provenance and SHA-256 files."
+            --notes "Immutable preservation of the preregistered one-shot five-arm final capacity evaluation (workflow conclusion: $RESULT_RUN_CONCLUSION). See the attached provenance and SHA-256 files."
 
       - name: Verify release asset names
+        if: steps.locate.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -123,6 +155,7 @@ jobs:
           test "$names" = "$expected"
 
       - name: Upload preservation record
+        if: steps.locate.outputs.found == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: final-result-release-record-${{ env.TARGET_RUN_ID }}
