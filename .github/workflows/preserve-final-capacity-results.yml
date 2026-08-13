@@ -1,0 +1,133 @@
+name: preserve final capacity results
+
+on:
+  workflow_run:
+    workflows: ["remote research - zero cost guarded"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: preserve-final-capacity-results-31732838868
+  cancel-in-progress: false
+
+env:
+  TARGET_RUN_ID: "31732838868"
+  TARGET_SOURCE_COMMIT: "54c3283aefc89c0f8b0b9605d4dcf39d5c4d405e"
+
+jobs:
+  preserve:
+    if: >-
+      github.event.workflow_run.id == 31732838868 &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_sha == '54c3283aefc89c0f8b0b9605d4dcf39d5c4d405e'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download exact final result artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: capacity-results-${{ env.TARGET_RUN_ID }}
+          path: ${{ runner.temp }}/capacity-results
+          github-token: ${{ github.token }}
+          run-id: ${{ env.TARGET_RUN_ID }}
+
+      - name: Verify expected result structure and package immutably
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          result_root="$RUNNER_TEMP/capacity-results"
+          test -f "$result_root/evaluation/capacity_results.json"
+          test -f "$result_root/input-audit.json"
+          test -f "$result_root/provenance.json"
+
+          cd "$result_root"
+          find . -type f ! -name files.sha256 -print0 \
+            | sort -z | xargs -0 sha256sum > files.sha256
+          test "$(wc -l < files.sha256)" -gt 3
+
+          bundle="$RUNNER_TEMP/deploystega-final-capacity-results-${TARGET_RUN_ID}.tar.gz"
+          tar --sort=name --mtime='UTC 1970-01-01' \
+            --owner=0 --group=0 --numeric-owner \
+            -C "$result_root" -czf "$bundle" .
+          bundle_sha256="$(sha256sum "$bundle" | cut -d' ' -f1)"
+          bundle_size="$(stat -c '%s' "$bundle")"
+
+          artifact_json="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$TARGET_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == "capacity-results-'"$TARGET_RUN_ID"'")')"
+          test -n "$artifact_json"
+
+          jq -n \
+            --argjson schema_version 1 \
+            --arg result_run_id "$TARGET_RUN_ID" \
+            --arg result_run_url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$TARGET_RUN_ID" \
+            --arg source_commit "$TARGET_SOURCE_COMMIT" \
+            --arg release_tag "capacity-final-results-run-$TARGET_RUN_ID" \
+            --arg bundle_name "$(basename "$bundle")" \
+            --arg bundle_sha256 "$bundle_sha256" \
+            --argjson bundle_size_bytes "$bundle_size" \
+            --argjson actions_artifact "$artifact_json" \
+            '{
+              schema_version: $schema_version,
+              status: "preserved_after_successful_one_shot_final",
+              result_run_id: $result_run_id,
+              result_run_url: $result_run_url,
+              source_commit: $source_commit,
+              release_tag: $release_tag,
+              bundle: {
+                name: $bundle_name,
+                sha256: $bundle_sha256,
+                size_bytes: $bundle_size_bytes
+              },
+              source_actions_artifact: $actions_artifact
+            }' > "$RUNNER_TEMP/final-result-release-provenance.json"
+
+          printf '%s  %s\n' "$bundle_sha256" "$(basename "$bundle")" \
+            > "$RUNNER_TEMP/final-result-archive.sha256"
+
+      - name: Publish private durable result release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="capacity-final-results-run-$TARGET_RUN_ID"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Refusing to overwrite existing one-shot result release: $tag" >&2
+            exit 1
+          fi
+          gh release create "$tag" \
+            "$RUNNER_TEMP/deploystega-final-capacity-results-${TARGET_RUN_ID}.tar.gz" \
+            "$RUNNER_TEMP/final-result-release-provenance.json" \
+            "$RUNNER_TEMP/final-result-archive.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$TARGET_SOURCE_COMMIT" \
+            --title "DeployStega final capacity results — run $TARGET_RUN_ID" \
+            --notes "Immutable preservation of the successful preregistered one-shot five-arm final capacity evaluation. See the attached provenance and SHA-256 files."
+
+      - name: Verify release asset names
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="capacity-final-results-run-$TARGET_RUN_ID"
+          names="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name' | sort)"
+          expected="$(printf '%s\n' \
+            "deploystega-final-capacity-results-${TARGET_RUN_ID}.tar.gz" \
+            "final-result-archive.sha256" \
+            "final-result-release-provenance.json" | sort)"
+          test "$names" = "$expected"
+
+      - name: Upload preservation record
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: final-result-release-record-${{ env.TARGET_RUN_ID }}
+          path: |
+            ${{ runner.temp }}/final-result-release-provenance.json
+            ${{ runner.temp }}/final-result-archive.sha256
+          retention-days: 7
+          compression-level: 9
