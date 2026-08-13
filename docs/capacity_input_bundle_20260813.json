@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "recorded_utc": "2026-08-13",
+  "purpose": "immutable input binding for the preregistered five-arm capacity evaluation",
+  "preparation": {
+    "run_id": 31707187818,
+    "run_url": "https://github.com/TrishaSrikanth-459/DeployStega/actions/runs/31707187818",
+    "source_commit": "819d56af93458d786a3b852a1e46aeaf24558cfb",
+    "conclusion": "success"
+  },
+  "bundle": {
+    "release_tag": "capacity-inputs-20260813-run31707187818",
+    "release_url": "https://github.com/TrishaSrikanth-459/DeployStega/releases/tag/capacity-inputs-20260813-run31707187818",
+    "asset": "deploystega-capacity-inputs-31707187818.tar.gz",
+    "size_bytes": 310475879,
+    "sha256": "d896ec1a734653360825ab5efb0f13702410249d6d2f1f7df0934806a9b2034d",
+    "verified_internal_files": 32087
+  },
+  "locked_manifests": {
+    "development": {
+      "path": "capacity_inputs_development/capacity_manifest.json",
+      "sha256": "369eb8ecb8be23168a704dfcc7725b6003dd34c4f9dea66c5db4ab62fe51f8aa",
+      "audit_status": "pass"
+    },
+    "final": {
+      "path": "capacity_inputs_final/capacity_manifest.json",
+      "sha256": "4c7a89b8519057ab74c0e26ee4d2e54d25a5c961153012a5b741cfeae778fa09",
+      "audit_status": "pass"
+    }
+  },
+  "contract": {
+    "useful_payload_bits_per_trace": [32, 64, 128, 256],
+    "carriers_per_partition": 400,
+    "arms": [
+      "no_payload",
+      "random_selection",
+      "deploystega",
+      "huffman_gpt2",
+      "mec"
+    ],
+    "capacity_matched": true,
+    "structure_matched": true,
+    "independent_decode_required": true
+  },
+  "final_detector_status_at_binding": "unspent",
+  "drive_copy_status_at_binding": "pending_transport_only; the hash-bound private release is the evaluation restore source"
+}
