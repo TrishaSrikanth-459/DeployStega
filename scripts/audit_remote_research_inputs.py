@@ -46,7 +46,7 @@ def _inside_project(path: Path) -> bool:
         return False
 
 
-def audit_matrix(path: Path) -> dict[str, Any]:
+def audit_matrix(path: Path, *, development_v3: bool = False) -> dict[str, Any]:
     if not path.is_file():
         raise FileNotFoundError(f"matrix does not exist: {path}")
     value = json.loads(path.read_text(encoding="utf-8"))
@@ -55,9 +55,19 @@ def audit_matrix(path: Path) -> dict[str, Any]:
     arms = value.get("arms")
     if not isinstance(arms, dict):
         raise ValueError(f"matrix arms must be an object: {path}")
-    missing = sorted(REQUIRED_ARMS - set(arms))
+    required = {"no_payload", "deploystega"} if development_v3 else REQUIRED_ARMS
+    missing = sorted(required - set(arms))
     if missing:
         raise ValueError(f"matrix is missing primary arms {missing}: {path}")
+    if development_v3:
+        if set(arms) != required:
+            raise ValueError("v3 development matrix must contain exactly two arms")
+        if (
+            value.get("evidence_label")
+            != "trace_permutation_v3_development_tuning_only"
+            or value.get("paper_claim_eligible") is not False
+        ):
+            raise ValueError("v3 development matrix evidence label is invalid")
     benign_dir = _resolve(path.parent, str(value["benign_dir"]))
     if not benign_dir.is_dir():
         raise FileNotFoundError(f"benign directory does not exist: {benign_dir}")
@@ -89,7 +99,7 @@ def audit_matrix(path: Path) -> dict[str, Any]:
     }
 
 
-def audit_capacity(path: Path) -> dict[str, Any]:
+def audit_capacity(path: Path, *, development_v3: bool = False) -> dict[str, Any]:
     if not path.is_file():
         raise FileNotFoundError(f"capacity manifest does not exist: {path}")
     value = json.loads(path.read_text(encoding="utf-8"))
@@ -98,13 +108,24 @@ def audit_capacity(path: Path) -> dict[str, Any]:
     settings = value.get("settings")
     if not isinstance(settings, list) or not settings:
         raise ValueError("capacity manifest settings must be a non-empty list")
+    if development_v3 and (
+        value.get("analysis_type")
+        != "trace_permutation_v3_development_capacity_sweep"
+        or value.get("evidence_stage") != "development_only"
+        or value.get("paper_claim_eligible") is not False
+        or value.get("final_partition_acquired") is not False
+    ):
+        raise ValueError("v3 development capacity manifest claim gates are invalid")
     return {
         "capacity_manifest": str(path),
         "capacity_manifest_sha256": sha256_file(path),
         "settings": [
             {
                 "useful_payload_bits": int(setting["useful_payload_bits"]),
-                **audit_matrix(_resolve(path.parent, str(setting["matrix"]))),
+                **audit_matrix(
+                    _resolve(path.parent, str(setting["matrix"])),
+                    development_v3=development_v3,
+                ),
             }
             for setting in settings
         ],
@@ -115,7 +136,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--mode",
-        choices=("audit", "historical_smoke", "historical_full", "matched", "capacity"),
+        choices=(
+            "audit",
+            "historical_smoke",
+            "historical_full",
+            "matched",
+            "capacity",
+            "permutation_development",
+        ),
         required=True,
     )
     parser.add_argument("--manifest", type=Path)
@@ -158,7 +186,7 @@ def main() -> None:
             raise ValueError("historical benchmark must contain exactly 500 benign traces")
         if report["historical_public_benchmark"]["covert_files"] != 500:
             raise ValueError("historical benchmark must contain exactly 500 covert traces")
-    if args.mode in {"matched", "capacity"}:
+    if args.mode in {"matched", "capacity", "permutation_development"}:
         if args.manifest is None:
             parser.error("--manifest is required for matched/capacity mode")
         manifest = args.manifest.resolve()
@@ -192,7 +220,12 @@ def main() -> None:
                 **verification,
             }
         report["corrected_inputs"] = (
-            audit_matrix(manifest) if args.mode == "matched" else audit_capacity(manifest)
+            audit_matrix(manifest)
+            if args.mode == "matched"
+            else audit_capacity(
+                manifest,
+                development_v3=args.mode == "permutation_development",
+            )
         )
     elif args.manifest is not None or args.bundle_report is not None:
         raise ValueError("--manifest is only valid for matched/capacity mode")
