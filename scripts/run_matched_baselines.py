@@ -31,6 +31,10 @@ from adversarial_evaluation import (  # noqa: E402
     run_engineered_evaluation,
 )
 from equivalence import auc_equivalence_decision  # noqa: E402
+from routing.trace_permutation import (  # noqa: E402
+    TracePermutationError,
+    assert_trace_permutation_preservation,
+)
 
 
 REQUIRED_PRIMARY_ARMS = {
@@ -105,7 +109,13 @@ def _structural_view(event: Mapping[str, Any], index: int) -> Dict[str, Any]:
     return output
 
 
-def _validate_arm_structure(benign_dir: Path, covert_dir: Path, arm_name: str) -> List[str]:
+def _validate_arm_structure(
+    benign_dir: Path,
+    covert_dir: Path,
+    arm_name: str,
+    *,
+    trace_permutation: bool = False,
+) -> List[str]:
     benign_files = {path.name: path for path in benign_dir.glob("*.jsonl")}
     covert_files = {path.name: path for path in covert_dir.glob("*.jsonl")}
     if not benign_files or set(benign_files) != set(covert_files):
@@ -117,6 +127,14 @@ def _validate_arm_structure(benign_dir: Path, covert_dir: Path, arm_name: str) -
         covert_rows = _read_jsonl(covert_files[name])
         if len(benign_rows) != len(covert_rows):
             raise MatchedMatrixError(f"arm {arm_name!r} changes event count in {name}")
+        if trace_permutation:
+            try:
+                assert_trace_permutation_preservation(benign_rows, covert_rows)
+            except TracePermutationError as exc:
+                raise MatchedMatrixError(
+                    f"arm {arm_name!r} violates v3 preservation in {name}: {exc}"
+                ) from exc
+            continue
         for index, (benign, covert) in enumerate(zip(benign_rows, covert_rows)):
             if _structural_view(benign, index) != _structural_view(covert, index):
                 raise MatchedMatrixError(
@@ -172,7 +190,15 @@ def _validate_matrix(
         if not isinstance(raw_arm, dict):
             raise MatchedMatrixError(f"arm {arm_name!r} must be an object")
         covert_dir = _resolve(manifest_dir, str(raw_arm["covert_dir"]))
-        files = _validate_arm_structure(benign_dir, covert_dir, arm_name)
+        version = str(raw_arm.get("version") or "")
+        files = _validate_arm_structure(
+            benign_dir,
+            covert_dir,
+            arm_name,
+            trace_permutation=(
+                arm_name == "deploystega" and version == "trace-permutation-v3"
+            ),
+        )
         if reference_files is None:
             reference_files = files
         elif files != reference_files:
@@ -201,6 +227,11 @@ def _validate_matrix(
             "payload_records": payload_records,
             "implementation": raw_arm.get("implementation", "unspecified"),
             "version": raw_arm.get("version", "unspecified"),
+            "preservation_contract": (
+                "exact_event_multiset_and_fixed_schedule"
+                if arm_name == "deploystega" and version == "trace-permutation-v3"
+                else "rowwise_structural_parity"
+            ),
         }
 
     validation = {
