@@ -456,6 +456,18 @@ def _stratified_rank_domain(
     return domain
 
 
+def stratified_capacity_bits(
+    rows: Sequence[Mapping[str, Any]],
+    session: TracePermutationSession,
+) -> int:
+    """Return usable permutation capacity before authenticated-frame encoding."""
+
+    session.validate()
+    indices = _selected_indices(rows, session)
+    strata = _selected_strata(rows, indices, session)
+    return _stratified_rank_domain(strata).bit_length() - 1
+
+
 @dataclass(frozen=True)
 class TracePermutationEncoding:
     rows: list[dict[str, Any]]
