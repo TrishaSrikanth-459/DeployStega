@@ -1,0 +1,115 @@
+name: prepare trace permutation v3 development inputs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploystega-trace-permutation-v3-development
+  cancel-in-progress: false
+
+env:
+  SOURCE_RELEASE_TAG: capacity-inputs-20260813-run31707187818
+  SOURCE_ASSET: deploystega-capacity-inputs-31707187818.tar.gz
+  SOURCE_SHA256: d896ec1a734653360825ab5efb0f13702410249d6d2f1f7df0934806a9b2034d
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
+        with:
+          version: "0.8.10"
+          enable-cache: true
+      - name: Install exact CPU environment
+        run: uv pip install --system -r requirements-remote.lock --torch-backend cpu
+      - name: Run complete repaired test suite
+        run: python -m pytest
+      - name: Restore the hash-verified unspent development split
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/restore_release_capacity_bundle.sh \
+            "$SOURCE_RELEASE_TAG" "$SOURCE_ASSET" "$SOURCE_SHA256" \
+            "capacity_inputs_development/capacity_manifest.json" \
+            "$RUNNER_TEMP/source-download" "$RUNNER_TEMP/source-bundle"
+      - name: Re-audit stratified capacity without touching the spent final
+        run: |
+          python scripts/build_trace_permutation_development_split.py \
+            --source-root "$RUNNER_TEMP/source-bundle/capacity_split_development" \
+            --output-root "$RUNNER_TEMP/v3-development-split" \
+            --report "$RUNNER_TEMP/v3-development-carrier-audit.json" \
+            --capacities 32,64,128,256 \
+            --artifact-class Commit \
+            --action-type create \
+            --candidate-count 64 \
+            --target-carriers 400 \
+            --minimum-carriers 334 \
+            --tag-bytes 8 \
+            --slack-bits 8 \
+            --seed 20260814
+      - name: Materialize and independently decode v3 development arms
+        run: |
+          DEPLOYSTEGA_CHANNEL_KEY="$(printf '%s' 'DeployStega-v3-development-key-20260814' | sha256sum | cut -d' ' -f1)"
+          export DEPLOYSTEGA_CHANNEL_KEY
+          python scripts/prepare_trace_permutation_development.py \
+            --split-root "$RUNNER_TEMP/v3-development-split" \
+            --output-root "$RUNNER_TEMP/v3-development-inputs" \
+            --capacities 32,64,128,256 \
+            --artifact-class Commit \
+            --action-type create \
+            --candidate-count 64 \
+            --seed 20260814 \
+            --tag-bytes 8 \
+            --slack-bits 8
+      - name: Fail-closed development input audit
+        run: |
+          python scripts/audit_capacity_bundle.py \
+            --capacity-manifest "$RUNNER_TEMP/v3-development-inputs/capacity_manifest.json" \
+            --development-v3 \
+            --output "$RUNNER_TEMP/v3-development-inputs/input_audit.json"
+      - name: Package provenance-bound development inputs
+        run: |
+          cp "$RUNNER_TEMP/source-download/bundle-restore.json" \
+            "$RUNNER_TEMP/source-bundle-restore.json"
+          cd "$RUNNER_TEMP"
+          find v3-development-split v3-development-inputs \
+            v3-development-carrier-audit.json source-bundle-restore.json \
+            -type f -print0 | sort -z | xargs -0 sha256sum > v3-files.sha256
+          tar -czf "deploystega-v3-development-inputs-${GITHUB_RUN_ID}.tar.gz" \
+            v3-development-split v3-development-inputs \
+            v3-development-carrier-audit.json source-bundle-restore.json \
+            v3-files.sha256
+          sha256sum "deploystega-v3-development-inputs-${GITHUB_RUN_ID}.tar.gz" \
+            > v3-archive.sha256
+      - name: Publish immutable development bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="trace-permutation-v3-development-${GITHUB_RUN_ID}"
+          asset="$RUNNER_TEMP/deploystega-v3-development-inputs-${GITHUB_RUN_ID}.tar.gz"
+          gh release create "$tag" "$asset" \
+            --title "Trace-permutation v3 development inputs — run ${GITHUB_RUN_ID}" \
+            --notes "Development-only inputs. Not final evidence. The August 2025 final is not used."
+          {
+            echo "release_tag=$tag"
+            echo "asset=$(basename "$asset")"
+            echo "sha256=$(cut -d' ' -f1 "$RUNNER_TEMP/v3-archive.sha256")"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: trace-permutation-v3-development-preparation-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/v3-development-carrier-audit.json
+            ${{ runner.temp }}/v3-development-inputs/input_audit.json
+            ${{ runner.temp }}/v3-archive.sha256
+          if-no-files-found: warn
+          retention-days: 7

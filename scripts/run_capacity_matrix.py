@@ -39,11 +39,27 @@ def main() -> None:
     parser.add_argument("--semantic-cache-path", default="")
     parser.add_argument("--equivalence-margin", type=float, default=0.05)
     parser.add_argument("--minimum-test-groups", type=int, default=100)
+    parser.add_argument(
+        "--allow-development-incomplete",
+        action="store_true",
+        help="Allow only the explicitly labeled v3 development two-arm matrix.",
+    )
     args = parser.parse_args()
 
     manifest = json.loads(args.capacity_manifest.read_text(encoding="utf-8"))
     if int(manifest.get("schema_version") or 0) != 1:
         raise MatchedMatrixError("capacity manifest schema_version must be 1")
+    if args.allow_development_incomplete:
+        if (
+            manifest.get("analysis_type")
+            != "trace_permutation_v3_development_capacity_sweep"
+            or manifest.get("evidence_stage") != "development_only"
+            or manifest.get("paper_claim_eligible") is not False
+            or manifest.get("final_partition_acquired") is not False
+        ):
+            raise MatchedMatrixError(
+                "incomplete matrices are allowed only for the explicit v3 development sweep"
+            )
     settings = manifest.get("settings")
     if not isinstance(settings, list) or not settings:
         raise MatchedMatrixError("capacity manifest must contain non-empty settings")
@@ -69,7 +85,7 @@ def main() -> None:
             validation_size=args.validation_size,
             workers=args.workers,
             manifest_path=args.experiment_manifest,
-            allow_incomplete=False,
+            allow_incomplete=args.allow_development_incomplete,
             semantic_lm_revision=args.semantic_lm_revision,
             semantic_embedding_revision=args.semantic_embedding_revision,
             semantic_cache_path=args.semantic_cache_path,
@@ -95,6 +111,10 @@ def main() -> None:
         "schema_version": 1,
         "analysis_type": "prospective_retrained_capacity_sweep",
         "post_hoc_score_filtering": False,
+        "evidence_stage": manifest.get("evidence_stage", "final"),
+        "paper_claim_eligible": (
+            False if args.allow_development_incomplete else True
+        ),
         "settings": results,
     }
     args.output_root.mkdir(parents=True, exist_ok=True)

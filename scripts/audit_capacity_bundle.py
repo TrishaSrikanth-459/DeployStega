@@ -19,8 +19,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--capacity-manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--development-v3", action="store_true")
     args = parser.parse_args()
-    report = audit_capacity(args.capacity_manifest.resolve())
+    report = audit_capacity(
+        args.capacity_manifest.resolve(),
+        development_v3=args.development_v3,
+    )
     value = json.loads(args.capacity_manifest.read_text(encoding="utf-8"))
     contract_reports = []
     for setting in value["settings"]:
@@ -28,7 +32,7 @@ def main() -> None:
         _benign, _arms, validation = _validate_matrix(
             json.loads(matrix_path.read_text(encoding="utf-8")),
             manifest_dir=matrix_path.parent,
-            allow_incomplete=False,
+            allow_incomplete=args.development_v3,
         )
         contract_reports.append(
             {

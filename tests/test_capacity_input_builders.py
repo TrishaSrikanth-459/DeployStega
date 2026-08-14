@@ -14,6 +14,7 @@ from routing.semantic.selection_encoder import (
 from scripts.build_capacity_split import build_capacity_split
 from scripts.collect_gharchive_corpus import content_slot_count
 from scripts.huffman_gpt2_baseline import _huffman_tree, _stored_huffman_text
+from scripts.select_capacity_partition import select_partition
 
 
 def _write_trace(path: Path, *, actor: str, repository: str, timestamp: float, texts: list[str]) -> None:
@@ -128,6 +129,57 @@ def test_capacity_split_is_fit_development_only_and_slot_filtered(tmp_path: Path
     assert report["status"] == "valid"
     assert report["final_partition_acquired"] is False
     assert report["selected_carriers"] == 1
+
+
+def test_capacity_partition_can_require_stratified_permutation_domain(tmp_path: Path):
+    split_root = tmp_path / "split"
+    carrier = split_root / "development" / "carriers" / "eligible.jsonl"
+    _write_trace(
+        carrier,
+        actor="development-actor",
+        repository="development-repository",
+        timestamp=200.0,
+        texts=[f"authentic development event {index}" for index in range(40)],
+    )
+    codebook = split_root / "codebook_train" / "codebook_pool.jsonl"
+    _write_trace(
+        codebook,
+        actor="fit-actor",
+        repository="fit-repository",
+        timestamp=100.0,
+        texts=[f"authentic fit event {index}" for index in range(16)],
+    )
+    (split_root / "validation_report.json").write_text(
+        json.dumps(
+            {
+                "status": "valid",
+                "split_manifest_sha256": "0" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = select_partition(
+        split_root=split_root,
+        partition="development",
+        output_root=tmp_path / "selected",
+        artifact_class="Commit",
+        minimum_slots=30,
+        target_carriers=1,
+        minimum_codebook_candidates=16,
+        seed=42,
+        require_trace_permutation=True,
+        permutation_payload_bytes=1,
+    )
+
+    assert report["selected_carriers"] == 1
+    manifest = json.loads(
+        (tmp_path / "selected" / "capacity_split_manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert manifest["trace_permutation_gate"]["required"] is True
+    assert manifest["carriers"][0]["trace_permutation_capacity_bits"] >= 80
 
 
 def test_huffman_tree_is_deterministic_and_prefix_free():

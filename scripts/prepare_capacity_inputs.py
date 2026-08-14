@@ -16,12 +16,15 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from routing.semantic.selection_encoder import FRAME_HEADER_BYTES, FRAME_TAG_BYTES
+from routing.trace_permutation import minimum_slots as minimum_permutation_slots
 from scripts.huffman_gpt2_baseline import decode as decode_huffman
 from scripts.huffman_gpt2_baseline import encode as encode_huffman
 from scripts.mec_baseline import decode as decode_mec
 from scripts.mec_baseline import encode as encode_mec
 from scripts.selection_baseline_arm import decode as decode_selection
 from scripts.selection_baseline_arm import encode as encode_selection
+from scripts.trace_permutation_arm import decode as decode_permutation
+from scripts.trace_permutation_arm import encode as encode_permutation
 
 
 def _payload(pair_id: str, useful_bits: int, seed: int) -> bytes:
@@ -82,6 +85,17 @@ def prepare(
     for useful_bits in capacities:
         payload_bytes = useful_bits // 8
         slots = _slots(useful_bits, candidate_count)
+        permutation_slots = minimum_permutation_slots(
+            payload_bytes,
+            tag_bytes=8,
+            slack_bits=8,
+        )
+        if slots < permutation_slots:
+            raise ValueError(
+                f"candidate_count={candidate_count} gives only {slots} shared slots for "
+                f"{useful_bits} useful bits; trace-permutation v3 requires at least "
+                f"{permutation_slots}. Use candidate_count=64 for the locked v3 design."
+            )
         setting_root = output_root / f"capacity_{useful_bits:06d}_bits"
         benign_dir = setting_root / "benign"
         no_payload_dir = setting_root / "arms" / "no_payload"
@@ -95,39 +109,66 @@ def prepare(
             )
 
         arm_paths = {}
-        for arm in ("random_selection", "deploystega"):
-            arm_root = setting_root / "arms" / arm
-            covert_dir = arm_root / "sender"
-            sessions = arm_root / "sessions"
-            expectations = arm_root / "sender_private_expectations.json"
-            payload_manifest = arm_root / "payload_manifest.json"
-            encode_selection(
-                arm=arm,
-                carrier_dir=carrier_dir,
-                codebook_dir=codebook_dir,
-                payload_dir=payload_dir,
-                output_dir=covert_dir,
-                session_manifest_dir=sessions,
-                expectations_path=expectations,
-                key=channel_key,
-                artifact_class=artifact_class,
-                slots=slots,
-                payload_bytes=payload_bytes,
-                candidate_count=candidate_count,
-                min_body_chars=1,
-                max_body_chars=4000,
-            )
-            decoded = decode_selection(
-                covert_dir=covert_dir,
-                codebook_dir=codebook_dir,
-                session_manifest_dir=sessions,
-                expectations_path=expectations,
-                output_path=payload_manifest,
-                key=channel_key,
-            )
-            if not decoded["all_decode_success"]:
-                raise ValueError(f"{arm} independent decoding failed")
-            arm_paths[arm] = (covert_dir, payload_manifest)
+        random_root = setting_root / "arms" / "random_selection"
+        random_sender = random_root / "sender"
+        random_sessions = random_root / "sessions"
+        random_expectations = random_root / "sender_private_expectations.json"
+        random_manifest = random_root / "payload_manifest.json"
+        encode_selection(
+            arm="random_selection",
+            carrier_dir=carrier_dir,
+            codebook_dir=codebook_dir,
+            payload_dir=payload_dir,
+            output_dir=random_sender,
+            session_manifest_dir=random_sessions,
+            expectations_path=random_expectations,
+            key=channel_key,
+            artifact_class=artifact_class,
+            slots=slots,
+            payload_bytes=payload_bytes,
+            candidate_count=candidate_count,
+            min_body_chars=1,
+            max_body_chars=4000,
+        )
+        decoded_random = decode_selection(
+            covert_dir=random_sender,
+            codebook_dir=codebook_dir,
+            session_manifest_dir=random_sessions,
+            expectations_path=random_expectations,
+            output_path=random_manifest,
+            key=channel_key,
+        )
+        if not decoded_random["all_decode_success"]:
+            raise ValueError("random_selection independent decoding failed")
+        arm_paths["random_selection"] = (random_sender, random_manifest)
+
+        permutation_root = setting_root / "arms" / "deploystega"
+        permutation_sender = permutation_root / "sender"
+        permutation_sessions = permutation_root / "sessions"
+        permutation_expectations = permutation_root / "sender_private_expectations.json"
+        permutation_manifest = permutation_root / "payload_manifest.json"
+        encode_permutation(
+            carrier_dir=carrier_dir,
+            payload_dir=payload_dir,
+            output_dir=permutation_sender,
+            session_manifest_dir=permutation_sessions,
+            expectations_path=permutation_expectations,
+            key=channel_key,
+            artifact_class=artifact_class,
+            slots=slots,
+            payload_bytes=payload_bytes,
+            seed=seed,
+        )
+        decoded_permutation = decode_permutation(
+            covert_dir=permutation_sender,
+            session_manifest_dir=permutation_sessions,
+            expectations_path=permutation_expectations,
+            output_path=permutation_manifest,
+            key=channel_key,
+        )
+        if not decoded_permutation["all_decode_success"]:
+            raise ValueError("deploystega independent decoding failed")
+        arm_paths["deploystega"] = (permutation_sender, permutation_manifest)
 
         huffman_root = setting_root / "arms" / "huffman_gpt2"
         huffman_sender = huffman_root / "sender"
@@ -205,8 +246,10 @@ def prepare(
                         "covert_dir": str(sender.relative_to(setting_root)),
                         "payload_manifest": str(manifest.relative_to(setting_root)),
                         "implementation": (
-                            "DeployStega protocol v2"
-                            if arm in {"deploystega", "random_selection"}
+                            "DeployStega trace-permutation protocol v3"
+                            if arm == "deploystega"
+                            else "DeployStega protocol v2 random-selection control"
+                            if arm == "random_selection"
                             else (
                                 "canonical Huffman over immutable GPT-2"
                                 if arm == "huffman_gpt2"
@@ -216,7 +259,13 @@ def prepare(
                         "version": (
                             gpt2_revision
                             if arm == "huffman_gpt2"
-                            else ("protocol-v2" if arm in {"deploystega", "random_selection"} else "e56ad6619498914fe289d91516febb1fa3be050f")
+                            else (
+                                "trace-permutation-v3"
+                                if arm == "deploystega"
+                                else "protocol-v2"
+                                if arm == "random_selection"
+                                else "e56ad6619498914fe289d91516febb1fa3be050f"
+                            )
                         ),
                     }
                     for arm, (sender, manifest) in arm_paths.items()
@@ -241,6 +290,7 @@ def prepare(
         "carrier_files": len(carrier_files),
         "artifact_class": artifact_class,
         "candidate_count": candidate_count,
+        "deploystega_protocol": "trace-permutation-v3",
         "settings": settings,
     }
     output_root.mkdir(parents=True, exist_ok=True)
@@ -257,7 +307,7 @@ def main() -> None:
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--capacities", default="32,64,128,256")
     parser.add_argument("--artifact-class", default="Commit")
-    parser.add_argument("--candidate-count", type=int, default=256)
+    parser.add_argument("--candidate-count", type=int, default=64)
     parser.add_argument("--seed", type=int, default=20260810)
     parser.add_argument("--channel-key-env", default="DEPLOYSTEGA_CHANNEL_KEY")
     parser.add_argument("--mec-key-env", default="DEPLOYSTEGA_MEC_KEY")

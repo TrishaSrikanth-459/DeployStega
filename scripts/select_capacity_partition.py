@@ -15,6 +15,12 @@ try:
 except ImportError:  # pragma: no cover
     from build_research_splits import CONTENT_WRITE_ACTIONS
 
+from routing.trace_permutation import (
+    TracePermutationSession,
+    derive_field_partition,
+    stratified_capacity_bits,
+)
+
 
 def _file_hash(path: Path) -> str:
     digest = hashlib.sha256()
@@ -48,6 +54,31 @@ def _slots(path: Path, artifact_class: str) -> int:
     )
 
 
+def _permutation_bits(
+    path: Path,
+    *,
+    artifact_class: str,
+    slots: int,
+    payload_bytes: int,
+    tag_bytes: int,
+    slack_bits: int,
+) -> int:
+    rows = _load(path)
+    schedule_fields, stratum_fields, event_fields = derive_field_partition(rows)
+    session = TracePermutationSession.create(
+        session_id=f"capacity-audit:{path.name}",
+        slot_count=slots,
+        payload_bytes=payload_bytes,
+        tag_bytes=tag_bytes,
+        slack_bits=slack_bits,
+        artifact_class=artifact_class,
+        schedule_fields=schedule_fields,
+        stratum_fields=stratum_fields,
+        event_fields=event_fields,
+    )
+    return stratified_capacity_bits(rows, session)
+
+
 def select_partition(
     *,
     split_root: Path,
@@ -58,6 +89,10 @@ def select_partition(
     target_carriers: int,
     minimum_codebook_candidates: int,
     seed: int,
+    require_trace_permutation: bool = False,
+    permutation_payload_bytes: int = 32,
+    permutation_tag_bytes: int = 8,
+    permutation_slack_bits: int = 8,
 ) -> dict:
     if partition not in {"development", "evaluation"}:
         raise ValueError("partition must be development or evaluation")
@@ -67,11 +102,28 @@ def select_partition(
     if validation.get("status") != "valid":
         raise ValueError("research split validation report is not valid")
     source_carriers = split_root / partition / "carriers"
-    candidates = [
-        (path, _slots(path, artifact_class))
-        for path in sorted(source_carriers.glob("*.jsonl"))
-    ]
-    candidates = [item for item in candidates if item[1] >= minimum_slots]
+    candidates = []
+    required_permutation_bits = (
+        8 * (permutation_payload_bytes + permutation_tag_bytes)
+        + permutation_slack_bits
+    )
+    for path in sorted(source_carriers.glob("*.jsonl")):
+        slot_count = _slots(path, artifact_class)
+        if slot_count < minimum_slots:
+            continue
+        permutation_bits = None
+        if require_trace_permutation:
+            permutation_bits = _permutation_bits(
+                path,
+                artifact_class=artifact_class,
+                slots=minimum_slots,
+                payload_bytes=permutation_payload_bytes,
+                tag_bytes=permutation_tag_bytes,
+                slack_bits=permutation_slack_bits,
+            )
+            if permutation_bits < required_permutation_bits:
+                continue
+        candidates.append((path, slot_count, permutation_bits))
     random.Random(seed).shuffle(candidates)
     selected = candidates[:target_carriers]
     if len(selected) < target_carriers:
@@ -97,7 +149,7 @@ def select_partition(
     codebook_target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(codebook_source, codebook_target)
     records = []
-    for index, (source, slot_count) in enumerate(selected):
+    for index, (source, slot_count, permutation_bits) in enumerate(selected):
         name = f"trace_{index:06d}.jsonl"
         target = carrier_target / name
         shutil.copy2(source, target)
@@ -107,6 +159,7 @@ def select_partition(
                 "source": source.name,
                 "sha256": _file_hash(target),
                 "eligible_slots": slot_count,
+                "trace_permutation_capacity_bits": permutation_bits,
             }
         )
     manifest = {
@@ -119,6 +172,13 @@ def select_partition(
         "minimum_slots": minimum_slots,
         "target_carriers": target_carriers,
         "minimum_codebook_candidates": minimum_codebook_candidates,
+        "trace_permutation_gate": {
+            "required": require_trace_permutation,
+            "payload_bytes": permutation_payload_bytes,
+            "tag_bytes": permutation_tag_bytes,
+            "slack_bits": permutation_slack_bits,
+            "required_capacity_bits": required_permutation_bits,
+        },
         "seed": seed,
         "codebook_pool": {
             "sha256": _file_hash(codebook_target),
@@ -158,6 +218,10 @@ def main() -> None:
     parser.add_argument("--target-carriers", type=int, default=400)
     parser.add_argument("--minimum-codebook-candidates", type=int, default=256)
     parser.add_argument("--seed", type=int, default=20260810)
+    parser.add_argument("--require-trace-permutation", action="store_true")
+    parser.add_argument("--permutation-payload-bytes", type=int, default=32)
+    parser.add_argument("--permutation-tag-bytes", type=int, default=8)
+    parser.add_argument("--permutation-slack-bits", type=int, default=8)
     args = parser.parse_args()
     result = select_partition(
         split_root=args.split_root,
@@ -168,6 +232,10 @@ def main() -> None:
         target_carriers=args.target_carriers,
         minimum_codebook_candidates=args.minimum_codebook_candidates,
         seed=args.seed,
+        require_trace_permutation=args.require_trace_permutation,
+        permutation_payload_bytes=args.permutation_payload_bytes,
+        permutation_tag_bytes=args.permutation_tag_bytes,
+        permutation_slack_bits=args.permutation_slack_bits,
     )
     print(json.dumps(result, indent=2))
 

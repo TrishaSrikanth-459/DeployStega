@@ -337,6 +337,15 @@ class SemanticFeatureExtractor(FeatureExtractor):
             "pair_cos_min": 0.0,
             "pair_cos_max": 0.0,
             "pair_by_type": {},
+            "adjacent_cos_mean": 0.0,
+            "adjacent_cos_std": 0.0,
+            "adjacent_cos_min": 0.0,
+            "adjacent_cos_max": 0.0,
+            "adjacent_token_jaccard_mean": 0.0,
+            "adjacent_token_jaccard_std": 0.0,
+            "adjacent_mean_chars_delta": 0.0,
+            "adjacent_ppl_delta_mean": 0.0,
+            "adjacent_ppl_delta_std": 0.0,
         }
 
     def _fast_hash_embedding(self, text: str, dim: int = 128) -> np.ndarray:
@@ -531,7 +540,53 @@ class SemanticFeatureExtractor(FeatureExtractor):
             "pair_cos_min": 0.0,
             "pair_cos_max": 0.0,
             "pair_by_type": {},
+            "adjacent_cos_mean": 0.0,
+            "adjacent_cos_std": 0.0,
+            "adjacent_cos_min": 0.0,
+            "adjacent_cos_max": 0.0,
+            "adjacent_token_jaccard_mean": 0.0,
+            "adjacent_token_jaccard_std": 0.0,
+            "adjacent_mean_chars_delta": 0.0,
+            "adjacent_ppl_delta_mean": 0.0,
+            "adjacent_ppl_delta_std": 0.0,
         }
+
+        if len(df) > 1:
+            adjacent_cos = 1.0 - np.sum(embs[:-1] * embs[1:], axis=1)
+            adjacent_cos = np.clip(adjacent_cos, 0.0, 2.0)
+            features.update(
+                {
+                    "adjacent_cos_mean": float(np.mean(adjacent_cos)),
+                    "adjacent_cos_std": float(np.std(adjacent_cos)),
+                    "adjacent_cos_min": float(np.min(adjacent_cos)),
+                    "adjacent_cos_max": float(np.max(adjacent_cos)),
+                    "adjacent_mean_chars_delta": float(
+                        np.mean(np.abs(np.diff(char_lengths)))
+                    ),
+                    "adjacent_ppl_delta_mean": float(
+                        np.mean(np.abs(np.diff(ppls)))
+                    ),
+                    "adjacent_ppl_delta_std": float(
+                        np.std(np.abs(np.diff(ppls)))
+                    ),
+                }
+            )
+            normalized_tokens = [
+                set(normalize_semantic_text_for_detection(text).split())
+                for text in df["text"].tolist()
+            ]
+            adjacent_jaccard = []
+            for left, right in zip(normalized_tokens[:-1], normalized_tokens[1:]):
+                union = left | right
+                adjacent_jaccard.append(
+                    len(left & right) / len(union) if union else 1.0
+                )
+            features["adjacent_token_jaccard_mean"] = float(
+                np.mean(adjacent_jaccard)
+            )
+            features["adjacent_token_jaccard_std"] = float(
+                np.std(adjacent_jaccard)
+            )
 
         if len(pair_df) > 0:
             cos = pair_df["cos_dist"].to_numpy(dtype=float)

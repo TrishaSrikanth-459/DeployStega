@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         default: audit
-        options: [audit, historical_smoke, historical_full, matched, capacity]
+        options: [audit, historical_smoke, historical_full, matched, capacity, permutation_development]
       manifest:
         description: Manifest path relative to the verified input bundle
         type: string
@@ -54,7 +54,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Restore hash-verified corrected inputs
-        if: inputs.mode == 'matched' || inputs.mode == 'capacity'
+        if: inputs.mode == 'matched' || inputs.mode == 'capacity' || inputs.mode == 'permutation_development'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.bundle_release_tag }}
@@ -143,7 +143,7 @@ jobs:
           compression-level: 9
 
   precompute-full:
-    if: inputs.mode == 'historical_full' || inputs.mode == 'matched' || inputs.mode == 'capacity'
+    if: inputs.mode == 'historical_full' || inputs.mode == 'matched' || inputs.mode == 'capacity' || inputs.mode == 'permutation_development'
     needs: audit
     strategy:
       fail-fast: false
@@ -157,7 +157,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Restore hash-verified corrected inputs
-        if: inputs.mode == 'matched' || inputs.mode == 'capacity'
+        if: inputs.mode == 'matched' || inputs.mode == 'capacity' || inputs.mode == 'permutation_development'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.bundle_release_tag }}
@@ -183,7 +183,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/cache"
           source_args=(--input-dir datasets/deploystega_bench_public_20260606/benign_traces --input-dir datasets/deploystega_bench_public_20260606/covert_traces)
           if [[ "$MODE" == matched ]]; then source_args=(--matrix "$MANIFEST"); fi
-          if [[ "$MODE" == capacity ]]; then source_args=(--capacity-manifest "$MANIFEST"); fi
+          if [[ "$MODE" == capacity || "$MODE" == permutation_development ]]; then source_args=(--capacity-manifest "$MANIFEST"); fi
           python scripts/precompute_semantic_cache.py "${source_args[@]}" \
             --shard-index "$SHARD" --shard-count 8 \
             --cache "$RUNNER_TEMP/cache/shard_${SHARD}.sqlite3" \
@@ -198,7 +198,7 @@ jobs:
           compression-level: 6
 
   evaluate-full:
-    if: inputs.mode == 'historical_full' || inputs.mode == 'matched' || inputs.mode == 'capacity'
+    if: inputs.mode == 'historical_full' || inputs.mode == 'matched' || inputs.mode == 'capacity' || inputs.mode == 'permutation_development'
     needs: [audit, precompute-full]
     runs-on: ubuntu-latest
     timeout-minutes: 350
@@ -208,7 +208,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Restore hash-verified corrected inputs
-        if: inputs.mode == 'matched' || inputs.mode == 'capacity'
+        if: inputs.mode == 'matched' || inputs.mode == 'capacity' || inputs.mode == 'permutation_development'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.bundle_release_tag }}
@@ -247,10 +247,24 @@ jobs:
             python scripts/run_historical_benchmark.py --benign-dir datasets/deploystega_bench_public_20260606/benign_traces --covert-dir datasets/deploystega_bench_public_20260606/covert_traces --output-root "$RUNNER_TEMP/results/evaluation" --observer-views raw,drop_lm_length --legacy-schema-mismatch-diagnostic "${common[@]}"
           elif [[ "$MODE" == matched ]]; then
             python scripts/run_matched_baselines.py --matrix "$MANIFEST" --output-root "$RUNNER_TEMP/results/evaluation" "${common[@]}"
-          else
+          elif [[ "$MODE" == capacity ]]; then
             python scripts/run_capacity_matrix.py --capacity-manifest "$MANIFEST" --output-root "$RUNNER_TEMP/results/evaluation" "${common[@]}"
+          else
+            python scripts/run_capacity_matrix.py --capacity-manifest "$MANIFEST" --output-root "$RUNNER_TEMP/results/evaluation" --allow-development-incomplete "${common[@]}"
           fi
+      - name: Enforce the v3 development gate before any new final acquisition
+        if: inputs.mode == 'permutation_development'
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+        run: |
+          MANIFEST="${DEPLOYSTEGA_MANIFEST:-$MANIFEST}"
+          python scripts/validate_trace_permutation_development_gate.py \
+            --capacity-manifest "$MANIFEST" \
+            --result-root "$RUNNER_TEMP/results/evaluation" \
+            --output "$RUNNER_TEMP/results/development-gate.json" \
+            --enforce
       - name: Bind provenance
+        if: always()
         env:
           MODE: ${{ inputs.mode }}
           MANIFEST: ${{ inputs.manifest }}
