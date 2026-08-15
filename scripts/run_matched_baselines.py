@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -59,6 +60,26 @@ IGNORED_STRUCTURAL_KEYS = {
 
 class MatchedMatrixError(ValueError):
     pass
+
+
+def _write_live_checkpoint(
+    *,
+    output_root: Path,
+    runs: Sequence[Mapping[str, Any]],
+    expected_run_count: int,
+    status: str,
+) -> None:
+    checkpoint = {
+        "schema_version": 1,
+        "status": status,
+        "expected_run_count": expected_run_count,
+        "completed_run_count": len(runs),
+        "runs": list(runs),
+    }
+    destination = output_root / "preliminary_results.json"
+    temporary = destination.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(checkpoint, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, destination)
 
 
 def _resolve(base: Path, value: str) -> Path:
@@ -344,6 +365,13 @@ def run_matrix(
     )
     output_root.mkdir(parents=True, exist_ok=True)
     runs: List[Dict[str, Any]] = []
+    expected_run_count = len(observer_views) * len(seeds) * len(arms)
+    _write_live_checkpoint(
+        output_root=output_root,
+        runs=runs,
+        expected_run_count=expected_run_count,
+        status="in_progress",
+    )
     feature_names_by_view_seed: Dict[Tuple[str, int], List[str]] = {}
     test_scores: Dict[Tuple[str, int, str], Dict[Tuple[str, int], float]] = {}
 
@@ -351,6 +379,22 @@ def run_matrix(
         for seed in seeds:
             for arm_name, arm in sorted(arms.items()):
                 output_dir = output_root / view / f"seed_{seed}" / arm_name
+                print(
+                    "LIVE_RESULT "
+                    + json.dumps(
+                        {
+                            "schema_version": 1,
+                            "status": "started",
+                            "observer_view": view,
+                            "seed": seed,
+                            "arm": arm_name,
+                            "completed_run_count": len(runs),
+                            "expected_run_count": expected_run_count,
+                        },
+                        sort_keys=True,
+                    ),
+                    flush=True,
+                )
                 arguments = argparse.Namespace(
                     features=features,
                     classifier=classifier,
@@ -390,31 +434,58 @@ def run_matrix(
                 score_map = _score_map(output_dir / "test_scores.csv")
                 test_scores[(view, seed, arm_name)] = score_map
                 observed_groups = len({group for group, _label in score_map})
-                runs.append(
-                    {
-                        "observer_view": view,
-                        "seed": seed,
-                        "arm": arm_name,
-                        "implementation": arm["implementation"],
-                        "version": arm["version"],
-                        "roc_auc": result["roc_auc"],
-                        "auc_ci_low": result["auc_ci_low"],
-                        "auc_ci_high": result["auc_ci_high"],
-                        "pr_auc": result["pr_auc"],
-                        "tpr": result["tpr"],
-                        "actual_fpr": result["actual_fpr"],
-                        "feature_dim": result["feature_dim"],
-                        "preregistered_equivalence": auc_equivalence_decision(
-                            estimate=float(result["roc_auc"]),
-                            ci_low=float(result["auc_ci_low"]),
-                            ci_high=float(result["auc_ci_high"]),
-                            margin=equivalence_margin,
-                            confidence=0.95,
-                            observed_groups=observed_groups,
-                            minimum_groups=minimum_test_groups,
-                        ),
-                        "output_dir": str(output_dir),
-                    }
+                run_record = {
+                    "observer_view": view,
+                    "seed": seed,
+                    "arm": arm_name,
+                    "implementation": arm["implementation"],
+                    "version": arm["version"],
+                    "roc_auc": result["roc_auc"],
+                    "auc_ci_low": result["auc_ci_low"],
+                    "auc_ci_high": result["auc_ci_high"],
+                    "pr_auc": result["pr_auc"],
+                    "tpr": result["tpr"],
+                    "actual_fpr": result["actual_fpr"],
+                    "feature_dim": result["feature_dim"],
+                    "preregistered_equivalence": auc_equivalence_decision(
+                        estimate=float(result["roc_auc"]),
+                        ci_low=float(result["auc_ci_low"]),
+                        ci_high=float(result["auc_ci_high"]),
+                        margin=equivalence_margin,
+                        confidence=0.95,
+                        observed_groups=observed_groups,
+                        minimum_groups=minimum_test_groups,
+                    ),
+                    "output_dir": str(output_dir),
+                }
+                runs.append(run_record)
+                _write_live_checkpoint(
+                    output_root=output_root,
+                    runs=runs,
+                    expected_run_count=expected_run_count,
+                    status="in_progress",
+                )
+                print(
+                    "LIVE_RESULT "
+                    + json.dumps(
+                        {
+                            "schema_version": 1,
+                            "status": "completed",
+                            "observer_view": view,
+                            "seed": seed,
+                            "arm": arm_name,
+                            "roc_auc": run_record["roc_auc"],
+                            "auc_ci_low": run_record["auc_ci_low"],
+                            "auc_ci_high": run_record["auc_ci_high"],
+                            "equivalence_status": run_record[
+                                "preregistered_equivalence"
+                            ]["status"],
+                            "completed_run_count": len(runs),
+                            "expected_run_count": expected_run_count,
+                        },
+                        sort_keys=True,
+                    ),
+                    flush=True,
                 )
 
     paired_differences: List[Dict[str, Any]] = []
@@ -465,6 +536,12 @@ def run_matrix(
     (output_root / "matched_baseline_results.json").write_text(
         json.dumps(result, indent=2) + "\n",
         encoding="utf-8",
+    )
+    _write_live_checkpoint(
+        output_root=output_root,
+        runs=runs,
+        expected_run_count=expected_run_count,
+        status="complete",
     )
     return result
 

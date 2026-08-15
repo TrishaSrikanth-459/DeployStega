@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -104,12 +105,14 @@ def test_disk_bounded_collector_can_stop_before_final_acquisition(
 
     by_date = {
         "2025-01-01": [
+            event(10, 99, "fit-shared-a", "2025-01-01T00:00:00Z"),
+            event(10, 99, "fit-shared-b", "2025-01-01T00:01:00Z"),
             event(1, 11, "fit-a", "2025-01-01T00:00:00Z"),
             event(1, 11, "fit-b", "2025-01-01T00:01:00Z"),
         ],
         "2025-02-01": [
-            event(2, 22, "dev-a", "2025-02-01T00:00:00Z"),
-            event(2, 22, "dev-b", "2025-02-01T00:01:00Z"),
+            event(2, 99, "dev-a", "2025-02-01T00:00:00Z"),
+            event(2, 99, "dev-b", "2025-02-01T00:01:00Z"),
         ],
     }
 
@@ -143,7 +146,52 @@ def test_disk_bounded_collector_can_stop_before_final_acquisition(
     assert report["final_partition_acquired"] is False
     assert not (output / "evaluation").exists()
     assert report["outcome_blind_text_selection"]["final_partition_acquired"] is False
+    assert report["selection"]["exclusion_mode"] == (
+        "cross_window_actor_then_selected_development_repository"
+    )
+    assert report["outcome_blind_text_selection"]["selected_repository_intersection"] == 0
+    fit_rows = [
+        json.loads(line)
+        for line in (output / "codebook_train" / "trace_000000.jsonl")
+        .read_text()
+        .splitlines()
+    ]
+    development_rows = [
+        json.loads(line)
+        for line in (output / "development" / "trace_000000.jsonl")
+        .read_text()
+        .splitlines()
+    ]
+    assert {row["repository_id"] for row in fit_rows}.isdisjoint(
+        {row["repository_id"] for row in development_rows}
+    )
     assert not (output / ".capacity_staging.sqlite3").exists()
+
+
+def test_fit_development_selection_excludes_selected_development_repositories() -> None:
+    candidates = {
+        "codebook_train": ["c-shared", "c-clean"],
+        "development": ["d"],
+    }
+    texts = {
+        "codebook_train": {"c-shared": ["fit shared"], "c-clean": ["fit clean"]},
+        "development": {"d": ["development clean"]},
+    }
+    repositories = {
+        "codebook_train": {"c-shared": {"shared"}, "c-clean": {"fit-only"}},
+        "development": {"d": {"shared"}},
+    }
+
+    selected, report = capacity_collector._select_fit_development_actors(
+        candidate_actors=candidates,
+        texts=texts,
+        repositories=repositories,
+        target=1,
+        seed=42,
+    )
+
+    assert selected == {"codebook_train": ["c-clean"], "development": ["d"]}
+    assert report["selected_repository_intersection"] == 0
 
 
 def test_outcome_blind_selection_enforces_cross_partition_text_separation() -> None:

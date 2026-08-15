@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List
@@ -19,6 +20,26 @@ sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 from run_matched_baselines import MatchedMatrixError, run_matrix  # noqa: E402
+
+
+def _write_capacity_checkpoint(
+    *,
+    output_root: Path,
+    settings: List[Dict[str, Any]],
+    expected_setting_count: int,
+    status: str,
+) -> None:
+    value = {
+        "schema_version": 1,
+        "status": status,
+        "expected_setting_count": expected_setting_count,
+        "completed_setting_count": len(settings),
+        "settings": settings,
+    }
+    destination = output_root / "capacity_checkpoint.json"
+    temporary = destination.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, destination)
 
 
 def main() -> None:
@@ -66,9 +87,30 @@ def main() -> None:
     views = [value.strip() for value in args.observer_views.split(",") if value.strip()]
     seeds = [int(value.strip()) for value in args.seeds.split(",") if value.strip()]
     results: List[Dict[str, Any]] = []
+    args.output_root.mkdir(parents=True, exist_ok=True)
+    _write_capacity_checkpoint(
+        output_root=args.output_root,
+        settings=results,
+        expected_setting_count=len(settings),
+        status="in_progress",
+    )
 
     for setting in settings:
         useful_bits = int(setting["useful_payload_bits"])
+        print(
+            "LIVE_CAPACITY "
+            + json.dumps(
+                {
+                    "schema_version": 1,
+                    "status": "started",
+                    "useful_payload_bits": useful_bits,
+                    "completed_setting_count": len(results),
+                    "expected_setting_count": len(settings),
+                },
+                sort_keys=True,
+            ),
+            flush=True,
+        )
         matrix_path = Path(setting["matrix"])
         if not matrix_path.is_absolute():
             matrix_path = (args.capacity_manifest.parent / matrix_path).resolve()
@@ -106,6 +148,26 @@ def main() -> None:
                 "paired_auc_differences": result["paired_auc_differences"],
             }
         )
+        _write_capacity_checkpoint(
+            output_root=args.output_root,
+            settings=results,
+            expected_setting_count=len(settings),
+            status="in_progress",
+        )
+        print(
+            "LIVE_CAPACITY "
+            + json.dumps(
+                {
+                    "schema_version": 1,
+                    "status": "completed",
+                    "useful_payload_bits": useful_bits,
+                    "completed_setting_count": len(results),
+                    "expected_setting_count": len(settings),
+                },
+                sort_keys=True,
+            ),
+            flush=True,
+        )
 
     summary = {
         "schema_version": 1,
@@ -117,10 +179,15 @@ def main() -> None:
         ),
         "settings": results,
     }
-    args.output_root.mkdir(parents=True, exist_ok=True)
     (args.output_root / "capacity_results.json").write_text(
         json.dumps(summary, indent=2) + "\n",
         encoding="utf-8",
+    )
+    _write_capacity_checkpoint(
+        output_root=args.output_root,
+        settings=results,
+        expected_setting_count=len(settings),
+        status="complete",
     )
     print(json.dumps(summary, indent=2))
 
