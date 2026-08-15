@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "status": "locked_after_schema_probe_before_v5_full_source_acquisition",
+  "locked_source_commit_required": true,
+  "analysis_name": "DeployStega trace-permutation v3 expanded development gate",
+  "evidence_stage": "development_only",
+  "paper_claim_eligible": false,
+  "amends": "docs/preregistration_trace_permutation_v3_development_v4.json",
+  "amendment_scope": "replace source dates that lack required public commit-message fields; output disjointness, channel, detector, capacities, views, seeds, preflight, and equivalence rule are unchanged",
+  "reason_for_amendment": {
+    "failed_run_id": 31887592807,
+    "failed_run_url": "https://github.com/TrishaSrikanth-459/DeployStega/actions/runs/31887592807",
+    "checkpoint_drive_url": "https://drive.google.com/file/d/17vsrVQ7Bi8xEX8ijrM9rAFuIP1Cdy9wQ/view?usp=drivesdk",
+    "checkpoint_sha256": "82c1f62ad82e4903b17cf6e82f684625fdd4be5c96e4d212e1fde2b88f43fa1f",
+    "observed_fit_raw_events": 3712501,
+    "observed_development_raw_events": 3839874,
+    "observed_eligible_codebook_train": 0,
+    "observed_eligible_development": 0,
+    "detector_outcomes_observed_before_amendment": false,
+    "carrier_selection_observed_before_amendment": false,
+    "explanation": "The 2026 GH Archive PushEvent payloads do not contain the commits array or commit-message text required to construct Commit-class content slots. This is an upstream source-schema incompatibility, not a detector result. GitHub announced removal of PushEvent commit summaries from Activity Events API payloads, with implementation on 2025-10-07. The current official event schema likewise omits commits.",
+    "official_sources": [
+      "https://github.blog/changelog/2025-08-08-upcoming-changes-to-github-events-api-payloads/",
+      "https://docs.github.com/en/rest/using-the-rest-api/github-event-types?apiVersion=2022-11-28"
+    ]
+  },
+  "source_schema_probe_disclosure": {
+    "performed_before_this_amendment": true,
+    "observation_scope": "the first streamed PushEvent payload found for each listed date; field names only",
+    "dates_with_commits_array_observed": ["2025-03-15", "2025-06-15", "2025-09-15"],
+    "dates_without_commits_array_observed": ["2026-03-15"],
+    "carrier_eligibility_observed": false,
+    "detector_outcomes_observed": false,
+    "stored_probe_payloads": false,
+    "consequence": "2025-09-15 is excluded from any future final because its schema was inspected. The two earlier dates are locked here for development-only use before their full archives are acquired."
+  },
+  "source": {
+    "provider": "GH Archive public GitHub event stream",
+    "payload_regime": "precedes the 2025-10-07 GitHub Activity Events payload reduction",
+    "codebook_train_date": "2025-03-15",
+    "development_date": "2025-06-15",
+    "all_24_hours_utc_per_date": true,
+    "raw_archives_persisted": false,
+    "future_final_window_selected": false,
+    "future_final_data_acquired": false,
+    "spent_or_inspected_dates_forbidden_as_future_final": ["2025-08-15", "2025-09-15", "2025-09-22"],
+    "spent_august_2025_final_used": false
+  },
+  "collection": {
+    "target_traces_per_window_before_exact_preflight": 1000,
+    "maximum_events_per_trace": 300,
+    "required_artifact_class": "Commit",
+    "development_minimum_text_bearing_commit_create_slots": 76,
+    "actor_disjoint_fit_development": true,
+    "repository_disjoint_fit_development": true,
+    "near_text_overlap_jaccard_maximum": 0.8,
+    "text_shingle_size": 5,
+    "selection_seed": 20260815,
+    "two_window_selection_algorithm": "retain all threshold-eligible candidates; select development actors by the frozen seeded repository-greedy rule; exclude fit actors sharing a selected development actor, repository, or near-text; select fit actors by the frozen seeded repository-greedy rule",
+    "failure_checkpoint_required": true,
+    "hourly_live_progress_required": true
+  },
+  "unchanged_protocol": {
+    "name": "deploystega-trace-permutation-v3",
+    "shared_slot_budget": 76,
+    "required_stratified_rank_bits": 328,
+    "target_carriers": 400,
+    "minimum_carriers": 334,
+    "capacity_settings_useful_bits": [32, 64, 128, 256],
+    "observer_views": ["raw", "drop_lm_length"],
+    "seeds": [42, 43, 44, 45, 46],
+    "minimum_test_groups": 100,
+    "semantic_lm_revision": "607a30d783dfa663caf39e06633721c8d4cfcd7e",
+    "semantic_embedding_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+    "equivalence_region": [0.45, 0.55],
+    "expected_result_cells": 80
+  },
+  "success_rule": "every 95% AUC confidence interval for every arm, capacity, view, and seed lies wholly inside [0.45, 0.55]",
+  "claim_exclusions": [
+    "Development outcomes are not final paper evidence.",
+    "No future final window may be selected or downloaded before the development gate passes.",
+    "Observed receiver telemetry and permission-matched collaborator dyads are not supplied by this public-corpus experiment."
+  ]
+}

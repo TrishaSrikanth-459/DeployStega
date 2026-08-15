@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "status": "locked_before_v5_development_detector_execution",
+  "analysis_name": "DeployStega trace-permutation v3 development execution schedule v2",
+  "evidence_stage": "development_only",
+  "paper_claim_eligible": false,
+  "amends": [
+    "docs/preregistration_trace_permutation_v3_development_v5.json",
+    "docs/preregistration_trace_permutation_v3_development_execution_v1.json"
+  ],
+  "amendment_scope": "bind the unchanged capacity-sharded execution schedule to the v5 pre-cutoff development corpus",
+  "reason": {
+    "detector_outcomes_observed_before_amendment": false,
+    "carrier_outcomes_observed_before_amendment": false,
+    "explanation": "The v1 capacity-sharded schedule remains unchanged. This new immutable record binds it to the v5 source correction without rewriting the earlier locked execution record."
+  },
+  "unchanged": {
+    "source_windows_from_v5": true,
+    "carrier_selection": true,
+    "channel": true,
+    "capacity_settings_useful_bits": [32, 64, 128, 256],
+    "observer_views": ["raw", "drop_lm_length"],
+    "seeds": [42, 43, 44, 45, 46],
+    "arms": ["no_payload", "deploystega"],
+    "feature_family": "cross",
+    "classifier": "random_forest",
+    "equivalence_region": [0.45, 0.55],
+    "expected_result_cells": 80
+  },
+  "schedule": {
+    "independent_jobs": "one per capacity",
+    "jobs": 4,
+    "cells_per_job": 20,
+    "fail_fast": false,
+    "partial_artifact_after_each_job": true,
+    "combination": "copy complete per-capacity outputs, reject missing or duplicate capacities and run keys, rewrite only filesystem paths, perform no score filtering",
+    "final_gate": "run the original locked validator only after all four capacity artifacts combine"
+  }
+}
