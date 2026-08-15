@@ -31,14 +31,31 @@ def _safe_relative(raw: str) -> Path:
     return Path(*value.parts)
 
 
+def _checksum_ledger(root: Path) -> Path:
+    canonical = root / "files.sha256"
+    if canonical.is_file():
+        return canonical
+    versioned = sorted(
+        path for path in root.glob("*-files.sha256") if path.is_file()
+    )
+    if not versioned:
+        raise FileNotFoundError(
+            f"bundle has no files.sha256 or single *-files.sha256 ledger: {root}"
+        )
+    if len(versioned) != 1:
+        raise ValueError(
+            "bundle has ambiguous versioned checksum ledgers: "
+            + ", ".join(path.name for path in versioned)
+        )
+    return versioned[0]
+
+
 def verify_extracted_tree(root: Path) -> dict[str, Any]:
     root = root.resolve()
     symlinks = [path for path in root.rglob("*") if path.is_symlink()]
     if symlinks:
         raise ValueError(f"verified bundle may not contain symlinks: {symlinks[0]}")
-    checksums = root / "files.sha256"
-    if not checksums.is_file():
-        raise FileNotFoundError(f"bundle has no files.sha256: {checksums}")
+    checksums = _checksum_ledger(root)
 
     declared: dict[Path, str] = {}
     for line_number, raw_line in enumerate(
@@ -49,17 +66,21 @@ def verify_extracted_tree(root: Path) -> dict[str, Any]:
         try:
             expected, raw_path = raw_line.split(maxsplit=1)
         except ValueError as exc:
-            raise ValueError(f"malformed files.sha256 line {line_number}") from exc
+            raise ValueError(
+                f"malformed {checksums.name} line {line_number}"
+            ) from exc
         expected = expected.lower()
         if not SHA256_RE.fullmatch(expected):
-            raise ValueError(f"invalid SHA-256 on files.sha256 line {line_number}")
+            raise ValueError(
+                f"invalid SHA-256 on {checksums.name} line {line_number}"
+            )
         relative = _safe_relative(raw_path.lstrip("*"))
         if relative in declared:
             raise ValueError(f"duplicate checksum path: {relative}")
         declared[relative] = expected
 
     if not declared:
-        raise ValueError("files.sha256 declares no files")
+        raise ValueError(f"{checksums.name} declares no files")
 
     actual_files = {
         path.relative_to(root)
