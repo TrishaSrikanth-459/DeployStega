@@ -10,13 +10,19 @@ import pytest
 from scripts.restore_capacity_bundle import restore_archive, sha256_file
 
 
-def _build_bundle(tmp_path: Path, *, malicious: bool = False) -> Path:
+def _build_bundle(
+    tmp_path: Path,
+    *,
+    malicious: bool = False,
+    checksum_name: str = "files.sha256",
+    extra_checksum_name: str | None = None,
+) -> Path:
     source = tmp_path / "source"
     data = source / "capacity_inputs_final" / "capacity_manifest.json"
     data.parent.mkdir(parents=True)
     data.write_text('{"schema_version": 1, "settings": []}\n', encoding="utf-8")
     digest = hashlib.sha256(data.read_bytes()).hexdigest()
-    checksums = source / "files.sha256"
+    checksums = source / checksum_name
     checksums.write_text(
         f"{digest}  capacity_inputs_final/capacity_manifest.json\n",
         encoding="utf-8",
@@ -24,7 +30,9 @@ def _build_bundle(tmp_path: Path, *, malicious: bool = False) -> Path:
     archive = tmp_path / "bundle.tar.gz"
     with tarfile.open(archive, "w:gz") as handle:
         handle.add(data, arcname="capacity_inputs_final/capacity_manifest.json")
-        handle.add(checksums, arcname="files.sha256")
+        handle.add(checksums, arcname=checksum_name)
+        if extra_checksum_name is not None:
+            handle.add(checksums, arcname=extra_checksum_name)
         if malicious:
             member = tarfile.TarInfo("../escape.txt")
             content = b"escape"
@@ -41,6 +49,25 @@ def test_restore_archive_verifies_archive_and_every_declared_file(tmp_path: Path
     assert report["capacity_manifests"] == [
         "capacity_inputs_final/capacity_manifest.json"
     ]
+
+
+def test_restore_archive_accepts_one_versioned_files_ledger(tmp_path: Path) -> None:
+    archive = _build_bundle(
+        tmp_path, checksum_name="v3-development-v5-files.sha256"
+    )
+    report = restore_archive(archive, sha256_file(archive), tmp_path / "restored")
+    assert report["status"] == "pass"
+    assert Path(report["files_manifest"]).name == "v3-development-v5-files.sha256"
+
+
+def test_restore_archive_rejects_ambiguous_versioned_ledgers(tmp_path: Path) -> None:
+    archive = _build_bundle(
+        tmp_path,
+        checksum_name="first-files.sha256",
+        extra_checksum_name="second-files.sha256",
+    )
+    with pytest.raises(ValueError, match="ambiguous versioned checksum ledgers"):
+        restore_archive(archive, sha256_file(archive), tmp_path / "restored")
 
 
 def test_restore_archive_rejects_wrong_archive_hash(tmp_path: Path) -> None:
