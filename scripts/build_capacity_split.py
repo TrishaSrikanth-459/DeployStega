@@ -14,10 +14,14 @@ import hashlib
 import json
 import random
 import shutil
+import sys
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from routing.trace_permutation import (
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from routing.trace_permutation import (  # noqa: E402
     TracePermutationError,
     TracePermutationSession,
     derive_field_partition,
@@ -25,7 +29,7 @@ from routing.trace_permutation import (
 )
 
 try:
-    from scripts.build_research_splits import (
+    from scripts.build_research_splits import (  # noqa: E402
         CONTENT_WRITE_ACTIONS,
         TextOverlapIndex,
         TraceRecord,
@@ -33,7 +37,7 @@ try:
         _copy_records,
     )
 except ImportError:  # pragma: no cover - direct script execution
-    from build_research_splits import (
+    from build_research_splits import (  # noqa: E402
         CONTENT_WRITE_ACTIONS,
         TextOverlapIndex,
         TraceRecord,
