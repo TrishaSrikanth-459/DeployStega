@@ -84,6 +84,68 @@ def test_disk_bounded_capacity_collector_removes_staging_database(
     )
 
 
+def test_disk_bounded_collector_can_stop_before_final_acquisition(
+    tmp_path: Path, monkeypatch
+) -> None:
+    def event(actor: int, repository: int, event_id: str, created_at: str) -> dict:
+        return {
+            "id": event_id,
+            "type": "PushEvent",
+            "public": True,
+            "actor": {"id": actor, "login": f"user-{actor}"},
+            "repo": {"id": repository, "name": f"org/repo-{repository}"},
+            "created_at": created_at,
+            "payload": {
+                "commits": [
+                    {"sha": f"sha-{event_id}", "message": f"unique {event_id}"}
+                ]
+            },
+        }
+
+    by_date = {
+        "2025-01-01": [
+            event(1, 11, "fit-a", "2025-01-01T00:00:00Z"),
+            event(1, 11, "fit-b", "2025-01-01T00:01:00Z"),
+        ],
+        "2025-02-01": [
+            event(2, 22, "dev-a", "2025-02-01T00:00:00Z"),
+            event(2, 22, "dev-b", "2025-02-01T00:01:00Z"),
+        ],
+    }
+
+    def fake_iter_hour(date: str, hour: int):
+        digest = hashlib.sha256()
+        return iter(by_date[date]), {
+            "url": f"https://example.invalid/{date}-{hour}.json.gz",
+            "etag": None,
+            "last_modified": None,
+            "content_length": None,
+            "_hashing_reader": SimpleNamespace(digest=digest, bytes_read=0),
+        }
+
+    monkeypatch.setattr(capacity_collector, "_iter_hour", fake_iter_hour)
+    output = tmp_path / "corpus"
+    report = capacity_collector.collect(
+        windows={
+            "codebook_train": ("2025-01-01", [0]),
+            "development": ("2025-02-01", [0]),
+        },
+        output_root=output,
+        minimum_events_per_trace=2,
+        maximum_events_per_trace=10,
+        target_traces_per_window=1,
+        minimum_content_slots={"codebook_train": 1, "development": 1},
+        required_artifact_class="Commit",
+        seed=42,
+    )
+
+    assert report["evidence_stage"] == "fit_development_only"
+    assert report["final_partition_acquired"] is False
+    assert not (output / "evaluation").exists()
+    assert report["outcome_blind_text_selection"]["final_partition_acquired"] is False
+    assert not (output / ".capacity_staging.sqlite3").exists()
+
+
 def test_outcome_blind_selection_enforces_cross_partition_text_separation() -> None:
     candidates = {
         "codebook_train": ["c1", "c2", "c3", "c4"],

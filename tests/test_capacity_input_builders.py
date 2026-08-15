@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from routing.semantic.selection_encoder import (
     PublicSlotContext,
     SelectionCodebook,
@@ -129,6 +131,102 @@ def test_capacity_split_is_fit_development_only_and_slot_filtered(tmp_path: Path
     assert report["status"] == "valid"
     assert report["final_partition_acquired"] is False
     assert report["selected_carriers"] == 1
+
+
+def test_capacity_split_preflights_exact_stratified_permutation_domain(
+    tmp_path: Path,
+):
+    fit = tmp_path / "fit"
+    development = tmp_path / "development"
+    _write_trace(
+        fit / "fit.jsonl",
+        actor="fit-actor",
+        repository="fit-repo",
+        timestamp=100.0,
+        texts=[f"fit-only authentic phrase {index}" for index in range(16)],
+    )
+    messages = [f"development authentic event {index}" for index in range(40)]
+    _write_trace(
+        development / "eligible.jsonl",
+        actor="eligible-actor",
+        repository="one-repository",
+        timestamp=200.0,
+        texts=messages,
+    )
+    fragmented = development / "fragmented.jsonl"
+    _write_trace(
+        fragmented,
+        actor="fragmented-actor",
+        repository="temporary-repository",
+        timestamp=200.0,
+        texts=[f"fragmented authentic event {index}" for index in range(40)],
+    )
+    rows = [json.loads(line) for line in fragmented.read_text(encoding="utf-8").splitlines()]
+    for index, row in enumerate(rows):
+        repository = f"fragmented-repository-{index}"
+        row["repository_id"] = repository
+        row["identifier"][0] = repository
+    fragmented.write_text(
+        "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+    report = build_capacity_split(
+        fit_dir=fit,
+        development_dir=development,
+        output_root=tmp_path / "out",
+        artifact_class="Commit",
+        minimum_slots=30,
+        target_carriers=1,
+        minimum_codebook_candidates=16,
+        seed=42,
+        text_overlap_threshold=0.8,
+        text_shingle_size=5,
+        require_trace_permutation=True,
+        permutation_action_type="create",
+        permutation_payload_bytes=1,
+        permutation_tag_bytes=8,
+        permutation_slack_bits=8,
+        preflight_report_path=tmp_path / "preflight-valid.json",
+    )
+
+    manifest = json.loads(
+        (tmp_path / "out" / "capacity_split_manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert report["trace_permutation_gate_required"] is True
+    assert report["minimum_trace_permutation_capacity_bits"] >= 80
+    assert manifest["counts"]["slot_eligible_development_traces"] == 2
+    assert manifest["counts"]["trace_permutation_rejections"] == 1
+    assert manifest["carriers"][0]["trace_permutation_capacity_bits"] >= 80
+    assert json.loads(
+        (tmp_path / "preflight-valid.json").read_text(encoding="utf-8")
+    )["status"] == "valid"
+
+    failed_preflight = tmp_path / "preflight-insufficient.json"
+    with pytest.raises(ValueError, match="only 1 identity-clean development traces"):
+        build_capacity_split(
+            fit_dir=fit,
+            development_dir=development,
+            output_root=tmp_path / "insufficient",
+            artifact_class="Commit",
+            minimum_slots=30,
+            target_carriers=2,
+            minimum_codebook_candidates=16,
+            seed=42,
+            text_overlap_threshold=0.8,
+            text_shingle_size=5,
+            require_trace_permutation=True,
+            permutation_action_type="create",
+            permutation_payload_bytes=1,
+            permutation_tag_bytes=8,
+            permutation_slack_bits=8,
+            preflight_report_path=failed_preflight,
+        )
+    failed = json.loads(failed_preflight.read_text(encoding="utf-8"))
+    assert failed["status"] == "insufficient"
+    assert failed["exactly_eligible_development_traces"] == 1
 
 
 def test_capacity_partition_can_require_stratified_permutation_domain(tmp_path: Path):

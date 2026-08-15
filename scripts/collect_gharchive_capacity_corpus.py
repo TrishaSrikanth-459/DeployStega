@@ -6,6 +6,11 @@ for bounded hours. This capacity collector makes three hash-bound streaming
 passes while storing only identity pairs, ordered eligibility metadata, and
 finally the selected row bodies. It deletes the staging database afterward.
 Raw GH Archive files are hashed while streaming and are never persisted.
+
+The collector supports either fit/development acquisition or the historical
+fit/development/evaluation acquisition.  The two-window mode exists so a new
+development protocol can be qualified without selecting or downloading a
+future final-evaluation window.
 """
 
 from __future__ import annotations
@@ -561,6 +566,77 @@ def _select_text_disjoint_actors(
     return selected, report
 
 
+def _select_fit_development_actors(
+    *,
+    candidate_actors: dict[str, list[str]],
+    texts: dict[str, dict[str, list[str]]],
+    repositories: dict[str, dict[str, set[str]]],
+    target: int,
+    seed: int,
+) -> tuple[dict[str, list[str]], dict[str, Any]]:
+    """Select a fit/development corpus without acquiring a final window."""
+
+    if set(candidate_actors) != {"codebook_train", "development"}:
+        raise ValueError("fit/development selection requires exactly two windows")
+    selected_development, development_repositories = _repository_greedy(
+        candidate_actors["development"],
+        repositories=repositories["development"],
+        target=target,
+        rng=random.Random(seed ^ 0xD3E10),
+    )
+    if len(selected_development) < target or len(development_repositories) < target:
+        raise ValueError(
+            "development candidates are inadequate: "
+            f"actors={len(selected_development)}, "
+            f"repositories={len(development_repositories)}, required={target}"
+        )
+
+    development_index = _OwnedTextOverlapIndex()
+    for actor in selected_development:
+        development_index.add(actor, texts["development"][actor])
+    clean_codebook = [
+        actor
+        for actor in candidate_actors["codebook_train"]
+        if not any(
+            development_index.overlaps(text)
+            for text in texts["codebook_train"][actor]
+        )
+    ]
+    selected_codebook, codebook_repositories = _repository_greedy(
+        clean_codebook,
+        repositories=repositories["codebook_train"],
+        target=target,
+        rng=random.Random(seed ^ 0xC0DEB00),
+    )
+    if len(selected_codebook) < target or len(codebook_repositories) < target:
+        raise ValueError(
+            "text-clean codebook candidates are inadequate: "
+            f"actors={len(selected_codebook)}, "
+            f"repositories={len(codebook_repositories)}, required={target}"
+        )
+
+    selected = {
+        "codebook_train": selected_codebook,
+        "development": selected_development,
+    }
+    report = {
+        "algorithm": "seeded_outcome_blind_fit_development_text_greedy_v1",
+        "text_shingle_size": 5,
+        "maximum_jaccard_overlap": 0.8,
+        "candidate_actors": {
+            name: len(values) for name, values in candidate_actors.items()
+        },
+        "selected_actors": {name: len(values) for name, values in selected.items()},
+        "selected_repositories": {
+            "codebook_train": len(codebook_repositories),
+            "development": len(development_repositories),
+        },
+        "codebook_candidates_without_development_text_overlap": len(clean_codebook),
+        "final_partition_acquired": False,
+    }
+    return selected, report
+
+
 def _write_selected_pass(
     connection: sqlite3.Connection,
     *,
@@ -668,13 +744,22 @@ def _write_selected_pass(
         candidate_actors=candidate_actors,
         maximum_events=maximum_events,
     )
-    selected_actors, selection_report = _select_text_disjoint_actors(
-        candidate_actors=candidate_actors,
-        texts=texts,
-        repositories=repositories,
-        target=target_traces,
-        seed=selection_seed,
-    )
+    if set(candidate_actors) == {"codebook_train", "development"}:
+        selected_actors, selection_report = _select_fit_development_actors(
+            candidate_actors=candidate_actors,
+            texts=texts,
+            repositories=repositories,
+            target=target_traces,
+            seed=selection_seed,
+        )
+    else:
+        selected_actors, selection_report = _select_text_disjoint_actors(
+            candidate_actors=candidate_actors,
+            texts=texts,
+            repositories=repositories,
+            target=target_traces,
+            seed=selection_seed,
+        )
     stats = {
         name: {
             "traces": len(actors),
@@ -803,6 +888,12 @@ def collect(
             "schema_version": 2,
             "source": "GH Archive public GitHub event stream",
             "source_url": "https://www.gharchive.org/",
+            "evidence_stage": (
+                "fit_development_only"
+                if "evaluation" not in windows
+                else "fit_development_evaluation"
+            ),
+            "final_partition_acquired": "evaluation" in windows,
             "raw_archives_persisted": False,
             "staging_database_persisted": False,
             "pseudonymization": "domain-separated SHA-256 of public numeric actor/repository IDs",
@@ -858,8 +949,13 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=20260810)
     args = parser.parse_args()
     windows = dict(args.window)
-    if set(windows) != {"codebook_train", "development", "evaluation"}:
-        parser.error("exactly codebook_train, development, and evaluation are required")
+    if set(windows) not in (
+        {"codebook_train", "development"},
+        {"codebook_train", "development", "evaluation"},
+    ):
+        parser.error(
+            "windows must be codebook_train and development, with optional evaluation"
+        )
     result = collect(
         windows=windows,
         output_root=args.output_root,
