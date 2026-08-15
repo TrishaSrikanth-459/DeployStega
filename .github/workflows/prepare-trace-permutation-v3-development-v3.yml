@@ -1,4 +1,4 @@
-name: prepare trace permutation v3 expanded development inputs v3
+name: prepare trace permutation v3 expanded development inputs v4
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: deploystega-trace-permutation-v3-development-v3
+  group: deploystega-trace-permutation-v3-development-v4
   cancel-in-progress: false
 
 jobs:
@@ -29,14 +29,14 @@ jobs:
         run: python -m pytest
       - name: Verify the locked development-only amendment
         run: |
-          prereg=docs/preregistration_trace_permutation_v3_development_v3.json
-          test "$(jq -r .status "$prereg")" = locked_before_v3_source_reacquisition
+          prereg=docs/preregistration_trace_permutation_v3_development_v4.json
+          test "$(jq -r .status "$prereg")" = locked_before_v4_source_reacquisition
           test "$(jq -r .reason_for_amendment.detector_outcomes_observed_before_amendment "$prereg")" = false
           test "$(jq -r .source.future_final_window_selected "$prereg")" = false
           test "$(jq -r .source.future_final_data_acquired "$prereg")" = false
-          test "$(jq -r .exact_carrier_preflight.shared_slot_budget "$prereg")" = 76
-          test "$(jq -r .exact_carrier_preflight.required_stratified_rank_bits "$prereg")" = 328
-          test "$(jq -r .detector.expected_result_cells "$prereg")" = 80
+          test "$(jq -r .unchanged_protocol.shared_slot_budget "$prereg")" = 76
+          test "$(jq -r .unchanged_protocol.required_stratified_rank_bits "$prereg")" = 328
+          test "$(jq -r .unchanged_protocol.expected_result_cells "$prereg")" = 80
       - name: Stream the preregistered fit and development windows only
         run: |
           python scripts/collect_gharchive_capacity_corpus.py \
@@ -51,7 +51,7 @@ jobs:
             --required-artifact-class Commit \
             --seed 20260815
           test "$(jq -r .final_partition_acquired "$RUNNER_TEMP/corpus/corpus_collection_manifest.json")" = false
-          test "$(jq -r .selection.exclusion_mode "$RUNNER_TEMP/corpus/corpus_collection_manifest.json")" = cross_window_actor_then_selected_development_repository
+          test "$(jq -r .selection.exclusion_mode "$RUNNER_TEMP/corpus/corpus_collection_manifest.json")" = selected_development_actor_repository_text
           test "$(jq -r .outcome_blind_text_selection.selected_actor_intersection "$RUNNER_TEMP/corpus/corpus_collection_manifest.json")" = 0
           test "$(jq -r .outcome_blind_text_selection.selected_repository_intersection "$RUNNER_TEMP/corpus/corpus_collection_manifest.json")" = 0
           test ! -e "$RUNNER_TEMP/corpus/evaluation"
@@ -73,7 +73,7 @@ jobs:
             --permutation-payload-bytes 32 \
             --permutation-tag-bytes 8 \
             --permutation-slack-bits 8 \
-            --preflight-report "$RUNNER_TEMP/v3-development-v3-exact-preflight.json"
+            --preflight-report "$RUNNER_TEMP/v3-development-v4-exact-preflight.json"
       - name: Re-audit every locked capacity before materialization
         run: |
           python scripts/build_trace_permutation_development_split.py \
@@ -91,7 +91,7 @@ jobs:
             --seed 20260815
       - name: Materialize and independently decode v3 development arms
         run: |
-          DEPLOYSTEGA_CHANNEL_KEY="$(printf '%s' 'DeployStega-v3-development-v3-key-20260815' | sha256sum | cut -d' ' -f1)"
+          DEPLOYSTEGA_CHANNEL_KEY="$(printf '%s' 'DeployStega-v3-development-v4-key-20260815' | sha256sum | cut -d' ' -f1)"
           export DEPLOYSTEGA_CHANNEL_KEY
           python scripts/prepare_trace_permutation_development.py \
             --split-root "$RUNNER_TEMP/v3-development-split" \
@@ -111,48 +111,48 @@ jobs:
             --output "$RUNNER_TEMP/v3-development-inputs/input_audit.json"
       - name: Package provenance-bound development inputs
         run: |
-          cp docs/preregistration_trace_permutation_v3_development_v3.json \
-            "$RUNNER_TEMP/preregistration_trace_permutation_v3_development_v3.json"
+          cp docs/preregistration_trace_permutation_v3_development_v4.json \
+            "$RUNNER_TEMP/preregistration_trace_permutation_v3_development_v4.json"
           cd "$RUNNER_TEMP"
           find corpus capacity-split-development v3-development-split \
             v3-development-inputs v3-development-carrier-audit.json \
-            v3-development-v3-exact-preflight.json \
-            preregistration_trace_permutation_v3_development_v3.json \
-            -type f -print0 | sort -z | xargs -0 sha256sum > v3-development-v3-files.sha256
-          tar -czf "deploystega-v3-development-v3-inputs-${GITHUB_RUN_ID}.tar.gz" \
+            v3-development-v4-exact-preflight.json \
+            preregistration_trace_permutation_v3_development_v4.json \
+            -type f -print0 | sort -z | xargs -0 sha256sum > v3-development-v4-files.sha256
+          tar -czf "deploystega-v3-development-v4-inputs-${GITHUB_RUN_ID}.tar.gz" \
             corpus capacity-split-development v3-development-split \
             v3-development-inputs v3-development-carrier-audit.json \
-            v3-development-v3-exact-preflight.json \
-            preregistration_trace_permutation_v3_development_v3.json \
-            v3-development-v3-files.sha256
-          sha256sum "deploystega-v3-development-v3-inputs-${GITHUB_RUN_ID}.tar.gz" \
-            > v3-development-v3-archive.sha256
+            v3-development-v4-exact-preflight.json \
+            preregistration_trace_permutation_v3_development_v4.json \
+            v3-development-v4-files.sha256
+          sha256sum "deploystega-v3-development-v4-inputs-${GITHUB_RUN_ID}.tar.gz" \
+            > v3-development-v4-archive.sha256
       - name: Publish immutable development bundle
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="trace-permutation-v3-development-v3-${GITHUB_RUN_ID}"
-          asset="$RUNNER_TEMP/deploystega-v3-development-v3-inputs-${GITHUB_RUN_ID}.tar.gz"
+          tag="trace-permutation-v3-development-v4-${GITHUB_RUN_ID}"
+          asset="$RUNNER_TEMP/deploystega-v3-development-v4-inputs-${GITHUB_RUN_ID}.tar.gz"
           gh release create "$tag" "$asset" \
-            --title "Trace-permutation v3 expanded development inputs v3 — run ${GITHUB_RUN_ID}" \
-            --notes "Development-only inputs selected by the corrected asymmetric two-window exclusion and exact 76-slot factorial-domain preflight. No final window was selected or acquired."
+            --title "Trace-permutation v3 expanded development inputs v4 — run ${GITHUB_RUN_ID}" \
+            --notes "Development-only inputs selected by deferred actor/repository/text separation and the exact 76-slot factorial-domain preflight. No final window was selected or acquired."
           {
             echo "release_tag=$tag"
             echo "asset=$(basename "$asset")"
-            echo "sha256=$(cut -d' ' -f1 "$RUNNER_TEMP/v3-development-v3-archive.sha256")"
+            echo "sha256=$(cut -d' ' -f1 "$RUNNER_TEMP/v3-development-v4-archive.sha256")"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: trace-permutation-v3-development-v3-preparation-${{ github.run_id }}
+          name: trace-permutation-v3-development-v4-preparation-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/corpus/acquisition_checkpoint.json
             ${{ runner.temp }}/corpus/corpus_collection_manifest.json
             ${{ runner.temp }}/capacity-split-development/validation_report.json
             ${{ runner.temp }}/capacity-split-development/capacity_split_manifest.json
-            ${{ runner.temp }}/v3-development-v3-exact-preflight.json
+            ${{ runner.temp }}/v3-development-v4-exact-preflight.json
             ${{ runner.temp }}/v3-development-carrier-audit.json
             ${{ runner.temp }}/v3-development-inputs/input_audit.json
-            ${{ runner.temp }}/v3-development-v3-archive.sha256
+            ${{ runner.temp }}/v3-development-v4-archive.sha256
           if-no-files-found: warn
           retention-days: 7

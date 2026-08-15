@@ -149,7 +149,7 @@ def _stream_identity_pass(
 def _build_exclusions(
     connection: sqlite3.Connection,
     *,
-    symmetric_repository_exclusion: bool = True,
+    symmetric_global_exclusion: bool = True,
 ) -> dict[str, int | str]:
     connection.executescript(
         """
@@ -173,7 +173,7 @@ def _build_exclusions(
         CREATE UNIQUE INDEX cross_repository_id ON cross_repository(repository_id);
         """
     )
-    if symmetric_repository_exclusion:
+    if symmetric_global_exclusion:
         connection.executescript(
             """
             CREATE TABLE excluded_actor AS
@@ -186,10 +186,14 @@ def _build_exclusions(
         )
         exclusion_mode = "symmetric_global_actor_and_repository"
     else:
-        connection.execute(
-            "CREATE TABLE excluded_actor AS SELECT actor_id FROM cross_actor"
+        connection.executescript(
+            """
+            CREATE TABLE excluded_actor (
+                actor_id TEXT NOT NULL PRIMARY KEY
+            ) WITHOUT ROWID;
+            """
         )
-        exclusion_mode = "cross_window_actor_then_selected_development_repository"
+        exclusion_mode = "selected_development_actor_repository_text"
     connection.execute("CREATE UNIQUE INDEX excluded_actor_id ON excluded_actor(actor_id)")
     connection.commit()
     return {
@@ -631,12 +635,14 @@ def _select_fit_development_actors(
         )
 
     development_index = _OwnedTextOverlapIndex()
+    selected_development_actor_set = set(selected_development)
     for actor in selected_development:
         development_index.add(actor, texts["development"][actor])
     clean_codebook = [
         actor
         for actor in candidate_actors["codebook_train"]
-        if not (repositories["codebook_train"][actor] & development_repositories)
+        if actor not in selected_development_actor_set
+        and not (repositories["codebook_train"][actor] & development_repositories)
         and not any(
             development_index.overlaps(text) for text in texts["codebook_train"][actor]
         )
@@ -669,7 +675,7 @@ def _select_fit_development_actors(
     if selected_codebook_repositories & selected_development_repositories:
         raise ValueError("fit/development repository separation failed after selection")
     report = {
-        "algorithm": "seeded_outcome_blind_fit_development_repository_text_greedy_v2",
+        "algorithm": "seeded_outcome_blind_fit_development_actor_repository_text_greedy_v3",
         "text_shingle_size": 5,
         "maximum_jaccard_overlap": 0.8,
         "candidate_actors": {
@@ -680,9 +686,7 @@ def _select_fit_development_actors(
             "codebook_train": len(codebook_repositories),
             "development": len(development_repositories),
         },
-        "codebook_candidates_without_selected_development_repository_or_text_overlap": len(
-            clean_codebook
-        ),
+        "codebook_candidates_without_selected_development_actor_repository_or_text_overlap": len(clean_codebook),
         "selected_actor_intersection": 0,
         "selected_repository_intersection": 0,
         "final_partition_acquired": False,
@@ -893,7 +897,7 @@ def collect(
         two_window_development = set(windows) == {"codebook_train", "development"}
         exclusions = _build_exclusions(
             connection,
-            symmetric_repository_exclusion=not two_window_development,
+            symmetric_global_exclusion=not two_window_development,
         )
         _release_identity_tables(connection)
         eligibility_provenance, eligibility_raw_counts = _stream_clean_event_pass(
@@ -977,16 +981,45 @@ def collect(
                 for name, values in sorted(eligibility_failures.items())
             )
             raise ValueError(details)
-        written, writing_provenance, writing_raw_counts, text_selection = _write_selected_pass(
-            connection,
-            windows=windows,
-            output_root=output_root,
-            candidate_actors=candidate_actors,
-            maximum_events=maximum_events_per_trace,
-            artifact_class=required_artifact_class,
-            target_traces=target_traces_per_window,
-            selection_seed=seed,
-        )
+        try:
+            written, writing_provenance, writing_raw_counts, text_selection = (
+                _write_selected_pass(
+                    connection,
+                    windows=windows,
+                    output_root=output_root,
+                    candidate_actors=candidate_actors,
+                    maximum_events=maximum_events_per_trace,
+                    artifact_class=required_artifact_class,
+                    target_traces=target_traces_per_window,
+                    selection_seed=seed,
+                )
+            )
+        except Exception as exc:
+            acquisition_checkpoint.update(
+                {
+                    "status": "failed_selected_trace_construction",
+                    "failure_type": type(exc).__name__,
+                    "failure_message": str(exc),
+                }
+            )
+            _write_json_atomic(
+                output_root / "acquisition_checkpoint.json", acquisition_checkpoint
+            )
+            print(
+                "LIVE_PROGRESS "
+                + json.dumps(
+                    {
+                        "schema_version": 1,
+                        "phase": "selected_trace_construction",
+                        "status": acquisition_checkpoint["status"],
+                        "failure_type": type(exc).__name__,
+                        "failure_message": str(exc),
+                    },
+                    sort_keys=True,
+                ),
+                flush=True,
+            )
+            raise
         if _provenance_signature(writing_provenance) != _provenance_signature(provenance):
             raise ValueError("GH Archive content changed between identity and writing passes")
         if writing_raw_counts != raw_counts:

@@ -111,8 +111,8 @@ def test_disk_bounded_collector_can_stop_before_final_acquisition(
             event(1, 11, "fit-b", "2025-01-01T00:01:00Z"),
         ],
         "2025-02-01": [
-            event(2, 99, "dev-a", "2025-02-01T00:00:00Z"),
-            event(2, 99, "dev-b", "2025-02-01T00:01:00Z"),
+            event(10, 99, "dev-a", "2025-02-01T00:00:00Z"),
+            event(10, 99, "dev-b", "2025-02-01T00:01:00Z"),
         ],
     }
 
@@ -147,8 +147,10 @@ def test_disk_bounded_collector_can_stop_before_final_acquisition(
     assert not (output / "evaluation").exists()
     assert report["outcome_blind_text_selection"]["final_partition_acquired"] is False
     assert report["selection"]["exclusion_mode"] == (
-        "cross_window_actor_then_selected_development_repository"
+        "selected_development_actor_repository_text"
     )
+    assert report["selection"]["cross_window_actors"] == 1
+    assert report["selection"]["actors_excluded_for_identity_or_repository_overlap"] == 0
     assert report["outcome_blind_text_selection"]["selected_repository_intersection"] == 0
     fit_rows = [
         json.loads(line)
@@ -170,16 +172,22 @@ def test_disk_bounded_collector_can_stop_before_final_acquisition(
 
 def test_fit_development_selection_excludes_selected_development_repositories() -> None:
     candidates = {
-        "codebook_train": ["c-shared", "c-clean"],
-        "development": ["d"],
+        "codebook_train": ["shared-actor", "c-clean"],
+        "development": ["shared-actor"],
     }
     texts = {
-        "codebook_train": {"c-shared": ["fit shared"], "c-clean": ["fit clean"]},
-        "development": {"d": ["development clean"]},
+        "codebook_train": {
+            "shared-actor": ["fit shared"],
+            "c-clean": ["fit clean"],
+        },
+        "development": {"shared-actor": ["development clean"]},
     }
     repositories = {
-        "codebook_train": {"c-shared": {"shared"}, "c-clean": {"fit-only"}},
-        "development": {"d": {"shared"}},
+        "codebook_train": {
+            "shared-actor": {"shared"},
+            "c-clean": {"fit-only"},
+        },
+        "development": {"shared-actor": {"shared"}},
     }
 
     selected, report = capacity_collector._select_fit_development_actors(
@@ -190,7 +198,10 @@ def test_fit_development_selection_excludes_selected_development_repositories() 
         seed=42,
     )
 
-    assert selected == {"codebook_train": ["c-clean"], "development": ["d"]}
+    assert selected == {
+        "codebook_train": ["c-clean"],
+        "development": ["shared-actor"],
+    }
     assert report["selected_repository_intersection"] == 0
 
 
