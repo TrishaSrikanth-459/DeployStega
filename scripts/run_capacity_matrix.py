@@ -61,6 +61,11 @@ def main() -> None:
     parser.add_argument("--equivalence-margin", type=float, default=0.05)
     parser.add_argument("--minimum-test-groups", type=int, default=100)
     parser.add_argument(
+        "--only-capacity-bits",
+        type=int,
+        help="Run exactly one declared capacity without changing its frozen analysis.",
+    )
+    parser.add_argument(
         "--allow-development-incomplete",
         action="store_true",
         help="Allow only the explicitly labeled v3 development two-arm matrix.",
@@ -84,6 +89,16 @@ def main() -> None:
     settings = manifest.get("settings")
     if not isinstance(settings, list) or not settings:
         raise MatchedMatrixError("capacity manifest must contain non-empty settings")
+    if args.only_capacity_bits is not None:
+        settings = [
+            setting
+            for setting in settings
+            if int(setting["useful_payload_bits"]) == args.only_capacity_bits
+        ]
+        if len(settings) != 1:
+            raise MatchedMatrixError(
+                f"capacity {args.only_capacity_bits} must appear exactly once in the manifest"
+            )
     views = [value.strip() for value in args.observer_views.split(",") if value.strip()]
     seeds = [int(value.strip()) for value in args.seeds.split(",") if value.strip()]
     results: List[Dict[str, Any]] = []
