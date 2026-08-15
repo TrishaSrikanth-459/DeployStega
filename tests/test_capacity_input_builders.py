@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,6 +20,22 @@ from scripts.build_capacity_split import build_capacity_split
 from scripts.collect_gharchive_corpus import content_slot_count
 from scripts.huffman_gpt2_baseline import _huffman_tree, _stored_huffman_text
 from scripts.select_capacity_partition import select_partition
+
+
+def test_build_capacity_split_cli_imports_from_repository_root():
+    project_root = Path(__file__).resolve().parent.parent
+    environment = os.environ.copy()
+    environment.pop("PYTHONPATH", None)
+    result = subprocess.run(
+        [sys.executable, "scripts/build_capacity_split.py", "--help"],
+        cwd=project_root,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--fit-dir" in result.stdout
 
 
 def _write_trace(path: Path, *, actor: str, repository: str, timestamp: float, texts: list[str]) -> None:
