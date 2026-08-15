@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import sqlite3
 import zlib
@@ -43,6 +44,27 @@ except ImportError:  # pragma: no cover - direct script execution
         content_slot_count,
         normalize_event,
     )
+
+
+def _write_json_atomic(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _emit_live_progress(*, phase: str, source: dict[str, Any]) -> None:
+    record = {
+        "schema_version": 1,
+        "phase": phase,
+        "window": source["window"],
+        "url": source["url"],
+        "compressed_sha256": source["compressed_sha256"],
+        "compressed_bytes_streamed": source["compressed_bytes_streamed"],
+        "events": source["events"],
+        "normalized_rows": source["normalized_rows"],
+    }
+    print("LIVE_PROGRESS " + json.dumps(record, sort_keys=True), flush=True)
 
 
 def _connect(path: Path) -> sqlite3.Connection:
@@ -116,6 +138,7 @@ def _stream_identity_pass(
                 }
             )
             provenance.append(source)
+            _emit_live_progress(phase="identity_repository", source=source)
             window_events += source_events
             window_rows += source_rows
         raw_counts[f"{window_name}.events"] = window_events
@@ -123,7 +146,11 @@ def _stream_identity_pass(
     return provenance, raw_counts
 
 
-def _build_exclusions(connection: sqlite3.Connection) -> dict[str, int]:
+def _build_exclusions(
+    connection: sqlite3.Connection,
+    *,
+    symmetric_repository_exclusion: bool = True,
+) -> dict[str, int | str]:
     connection.executescript(
         """
         CREATE INDEX identity_actor_window
@@ -144,18 +171,29 @@ def _build_exclusions(connection: sqlite3.Connection) -> dict[str, int]:
         GROUP BY repository_id
         HAVING COUNT(DISTINCT window_name) > 1;
         CREATE UNIQUE INDEX cross_repository_id ON cross_repository(repository_id);
-
-        CREATE TABLE excluded_actor AS
-        SELECT actor_id FROM cross_actor
-        UNION
-        SELECT DISTINCT actor_repository.actor_id
-        FROM actor_repository
-        INNER JOIN cross_repository USING (repository_id);
-        CREATE UNIQUE INDEX excluded_actor_id ON excluded_actor(actor_id);
         """
     )
+    if symmetric_repository_exclusion:
+        connection.executescript(
+            """
+            CREATE TABLE excluded_actor AS
+            SELECT actor_id FROM cross_actor
+            UNION
+            SELECT DISTINCT actor_repository.actor_id
+            FROM actor_repository
+            INNER JOIN cross_repository USING (repository_id);
+            """
+        )
+        exclusion_mode = "symmetric_global_actor_and_repository"
+    else:
+        connection.execute(
+            "CREATE TABLE excluded_actor AS SELECT actor_id FROM cross_actor"
+        )
+        exclusion_mode = "cross_window_actor_then_selected_development_repository"
+    connection.execute("CREATE UNIQUE INDEX excluded_actor_id ON excluded_actor(actor_id)")
     connection.commit()
     return {
+        "exclusion_mode": exclusion_mode,
         "cross_window_actors": int(connection.execute("SELECT COUNT(*) FROM cross_actor").fetchone()[0]),
         "cross_window_repositories": int(
             connection.execute("SELECT COUNT(*) FROM cross_repository").fetchone()[0]
@@ -278,6 +316,7 @@ def _stream_clean_event_pass(
                 }
             )
             provenance.append(source)
+            _emit_live_progress(phase="ordered_slot_eligibility", source=source)
             window_events += source_events
             window_rows += source_rows
         raw_counts[f"{window_name}.events"] = window_events
@@ -597,9 +636,9 @@ def _select_fit_development_actors(
     clean_codebook = [
         actor
         for actor in candidate_actors["codebook_train"]
-        if not any(
-            development_index.overlaps(text)
-            for text in texts["codebook_train"][actor]
+        if not (repositories["codebook_train"][actor] & development_repositories)
+        and not any(
+            development_index.overlaps(text) for text in texts["codebook_train"][actor]
         )
     ]
     selected_codebook, codebook_repositories = _repository_greedy(
@@ -619,8 +658,18 @@ def _select_fit_development_actors(
         "codebook_train": selected_codebook,
         "development": selected_development,
     }
+    selected_codebook_repositories = set().union(
+        *(repositories["codebook_train"][actor] for actor in selected_codebook)
+    )
+    selected_development_repositories = set().union(
+        *(repositories["development"][actor] for actor in selected_development)
+    )
+    if set(selected_codebook) & set(selected_development):
+        raise ValueError("fit/development actor separation failed after selection")
+    if selected_codebook_repositories & selected_development_repositories:
+        raise ValueError("fit/development repository separation failed after selection")
     report = {
-        "algorithm": "seeded_outcome_blind_fit_development_text_greedy_v1",
+        "algorithm": "seeded_outcome_blind_fit_development_repository_text_greedy_v2",
         "text_shingle_size": 5,
         "maximum_jaccard_overlap": 0.8,
         "candidate_actors": {
@@ -631,7 +680,11 @@ def _select_fit_development_actors(
             "codebook_train": len(codebook_repositories),
             "development": len(development_repositories),
         },
-        "codebook_candidates_without_development_text_overlap": len(clean_codebook),
+        "codebook_candidates_without_selected_development_repository_or_text_overlap": len(
+            clean_codebook
+        ),
+        "selected_actor_intersection": 0,
+        "selected_repository_intersection": 0,
         "final_partition_acquired": False,
     }
     return selected, report
@@ -734,6 +787,7 @@ def _write_selected_pass(
                 }
             )
             provenance.append(source)
+            _emit_live_progress(phase="selected_trace_writing", source=source)
             window_events += source_events
             window_rows += source_rows
         raw_counts[f"{window_name}.events"] = window_events
@@ -836,7 +890,11 @@ def collect(
             windows=windows,
             artifact_class=required_artifact_class,
         )
-        exclusions = _build_exclusions(connection)
+        two_window_development = set(windows) == {"codebook_train", "development"}
+        exclusions = _build_exclusions(
+            connection,
+            symmetric_repository_exclusion=not two_window_development,
+        )
         _release_identity_tables(connection)
         eligibility_provenance, eligibility_raw_counts = _stream_clean_event_pass(
             connection,
@@ -850,6 +908,7 @@ def collect(
         rng = random.Random(seed)
         eligibility = {}
         candidate_actors: dict[str, list[str]] = {}
+        eligibility_failures: dict[str, dict[str, int]] = {}
         for window_name in windows:
             eligible = _eligible_actors(
                 connection,
@@ -865,11 +924,59 @@ def collect(
             )
             candidates = eligible[:candidate_limit]
             if len(candidates) < target_traces_per_window:
-                raise ValueError(
-                    f"{window_name} has {len(candidates)} eligible identity-clean actors; "
-                    f"requires {target_traces_per_window}"
-                )
+                eligibility_failures[window_name] = {
+                    "eligible_identity_clean_actors": len(candidates),
+                    "required": target_traces_per_window,
+                }
             candidate_actors[window_name] = candidates
+        acquisition_checkpoint = {
+            "schema_version": 1,
+            "status": "failed_eligibility" if eligibility_failures else "eligibility_passed",
+            "evidence_stage": (
+                "fit_development_only"
+                if "evaluation" not in windows
+                else "fit_development_evaluation"
+            ),
+            "final_partition_acquired": "evaluation" in windows,
+            "raw_archives_persisted": False,
+            "windows": {
+                name: {"date": date, "hours_utc": hours}
+                for name, (date, hours) in windows.items()
+            },
+            "selection": {
+                "target_traces_per_window": target_traces_per_window,
+                "seed": seed,
+                **exclusions,
+            },
+            "raw_counts": raw_counts,
+            "eligible_identity_clean_actors": eligibility,
+            "eligibility_failures": eligibility_failures,
+            "archives": provenance,
+        }
+        _write_json_atomic(
+            output_root / "acquisition_checkpoint.json", acquisition_checkpoint
+        )
+        print(
+            "LIVE_PROGRESS "
+            + json.dumps(
+                {
+                    "schema_version": 1,
+                    "phase": "eligibility_summary",
+                    "status": acquisition_checkpoint["status"],
+                    "eligible_identity_clean_actors": eligibility,
+                    "eligibility_failures": eligibility_failures,
+                },
+                sort_keys=True,
+            ),
+            flush=True,
+        )
+        if eligibility_failures:
+            details = "; ".join(
+                f"{name} has {values['eligible_identity_clean_actors']} eligible "
+                f"identity-clean actors; requires {values['required']}"
+                for name, values in sorted(eligibility_failures.items())
+            )
+            raise ValueError(details)
         written, writing_provenance, writing_raw_counts, text_selection = _write_selected_pass(
             connection,
             windows=windows,
@@ -922,9 +1029,8 @@ def collect(
             "written": written,
             "archives": provenance,
         }
-        (output_root / "corpus_collection_manifest.json").write_text(
-            json.dumps(manifest, indent=2) + "\n",
-            encoding="utf-8",
+        _write_json_atomic(
+            output_root / "corpus_collection_manifest.json", manifest
         )
         return manifest
     finally:
