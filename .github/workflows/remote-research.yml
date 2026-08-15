@@ -80,8 +80,8 @@ jobs:
       - name: Verify locked capacity-sharded execution schedule
         if: inputs.mode == 'permutation_development'
         run: |
-          prereg=docs/preregistration_trace_permutation_v3_development_execution_v1.json
-          test "$(jq -r .status "$prereg")" = locked_before_development_detector_execution
+          prereg=docs/preregistration_trace_permutation_v3_development_execution_v2.json
+          test "$(jq -r .status "$prereg")" = locked_before_v5_development_detector_execution
           test "$(jq -r .reason.detector_outcomes_observed_before_amendment "$prereg")" = false
           test "$(jq -r .unchanged.expected_result_cells "$prereg")" = 80
           test "$(jq -r .schedule.jobs "$prereg")" = 4
