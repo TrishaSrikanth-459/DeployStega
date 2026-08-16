@@ -272,14 +272,16 @@ def _validate_matrix(
     return benign_dir, resolved, validation
 
 
-def _score_map(path: Path) -> Dict[Tuple[str, int], float]:
-    output: Dict[Tuple[str, int], float] = {}
+def _score_map(path: Path) -> Dict[Tuple[str, int], Tuple[str, float]]:
+    """Index observations by carrier, while retaining component bootstrap groups."""
+
+    output: Dict[Tuple[str, int], Tuple[str, float]] = {}
     with path.open("r", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
-            key = (str(row["group"]), int(row["label"]))
+            key = (Path(str(row["source_file"])).name, int(row["label"]))
             if key in output:
                 raise MatchedMatrixError(f"duplicate score key {key} in {path}")
-            output[key] = float(row["score"])
+            output[key] = (str(row["group"]), float(row["score"]))
     return output
 
 
@@ -289,8 +291,8 @@ def _auc(labels: np.ndarray, scores: np.ndarray) -> float:
 
 
 def _paired_auc_delta(
-    reference_scores: Mapping[Tuple[str, int], float],
-    comparison_scores: Mapping[Tuple[str, int], float],
+    reference_scores: Mapping[Tuple[str, int], Tuple[str, float]],
+    comparison_scores: Mapping[Tuple[str, int], Tuple[str, float]],
     *,
     seed: int,
     n_boot: int = 2000,
@@ -298,10 +300,14 @@ def _paired_auc_delta(
     if set(reference_scores) != set(comparison_scores):
         raise MatchedMatrixError("paired AUC comparison has different test observations")
     keys = sorted(reference_scores)
-    groups = np.array([key[0] for key in keys], dtype=object)
+    reference_groups = [reference_scores[key][0] for key in keys]
+    comparison_groups = [comparison_scores[key][0] for key in keys]
+    if reference_groups != comparison_groups:
+        raise MatchedMatrixError("paired AUC comparison has different component groups")
+    groups = np.array(reference_groups, dtype=object)
     labels = np.array([key[1] for key in keys], dtype=int)
-    reference = np.array([reference_scores[key] for key in keys], dtype=float)
-    comparison = np.array([comparison_scores[key] for key in keys], dtype=float)
+    reference = np.array([reference_scores[key][1] for key in keys], dtype=float)
+    comparison = np.array([comparison_scores[key][1] for key in keys], dtype=float)
     observed = _auc(labels, reference) - _auc(labels, comparison)
     unique_groups = np.unique(groups)
     rng = np.random.default_rng(seed)
@@ -373,7 +379,10 @@ def run_matrix(
         status="in_progress",
     )
     feature_names_by_view_seed: Dict[Tuple[str, int], List[str]] = {}
-    test_scores: Dict[Tuple[str, int, str], Dict[Tuple[str, int], float]] = {}
+    test_scores: Dict[
+        Tuple[str, int, str],
+        Dict[Tuple[str, int], Tuple[str, float]],
+    ] = {}
 
     for view in observer_views:
         for seed in seeds:
@@ -415,6 +424,7 @@ def run_matrix(
                     bert_max_length=128,
                     user_key="role",
                     group_key="user_key",
+                    strict_split_audit=True,
                     epsilon_smoothing=1e-6,
                     preclassifier_normalization=view,
                     allow_schema_mismatch=False,
@@ -433,7 +443,7 @@ def run_matrix(
                     )
                 score_map = _score_map(output_dir / "test_scores.csv")
                 test_scores[(view, seed, arm_name)] = score_map
-                observed_groups = len({group for group, _label in score_map})
+                observed_groups = len({group for group, _score in score_map.values()})
                 run_record = {
                     "observer_view": view,
                     "seed": seed,
@@ -447,6 +457,8 @@ def run_matrix(
                     "tpr": result["tpr"],
                     "actual_fpr": result["actual_fpr"],
                     "feature_dim": result["feature_dim"],
+                    "feature_schema_fit_scope": result["feature_schema_fit_scope"],
+                    "split_leakage_audit": result["split_leakage_audit"],
                     "preregistered_equivalence": auc_equivalence_decision(
                         estimate=float(result["roc_auc"]),
                         ci_low=float(result["auc_ci_low"]),

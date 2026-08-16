@@ -31,12 +31,13 @@ import math
 import os
 import re
 import sys
+import unicodedata
 import warnings
 from datetime import datetime, timezone
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -613,6 +614,11 @@ class FileEntry:
     path: Path
     label: int
     group: str
+    actor_ids: frozenset[str]
+    repository_ids: frozenset[str]
+    source_event_ids: frozenset[str]
+    normalized_text_hashes: frozenset[str]
+    carrier_id: str
 
 
 @dataclass(frozen=True)
@@ -749,6 +755,15 @@ def parse_args() -> argparse.Namespace:
         help="JSONL field used for grouped splitting",
     )
     parser.add_argument(
+        "--strict-split-audit",
+        action="store_true",
+        help=(
+            "Build actor-repository connected-component groups and fail if actor, "
+            "repository, source event, or paired carrier identity crosses fit, "
+            "validation, and test. Required for matched/capacity evidence."
+        ),
+    )
+    parser.add_argument(
         "--epsilon-smoothing",
         type=float,
         default=1e-6,
@@ -843,7 +858,152 @@ def get_group_key_from_file(filepath: Path, group_key: str) -> str:
     return filepath.stem
 
 
-def build_file_entries(benign_dir: str, covert_dir: str, group_key: str) -> List[FileEntry]:
+_SPLIT_ENTITY_CACHE: Dict[Tuple[str, str, int, int], Dict[str, Any]] = {}
+
+
+def _iter_file_events(filepath: Path) -> Iterable[Mapping[str, Any]]:
+    with filepath.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            value = json.loads(line)
+            if not isinstance(value, dict):
+                continue
+            events = value.get("events") if isinstance(value.get("events"), list) else [value]
+            for event in events:
+                if isinstance(event, dict):
+                    yield event
+
+
+def _normalized_split_text_hash(value: Any) -> str:
+    canonical = unicodedata.normalize(
+        "NFKC",
+        " ".join(str(value).replace("\x00", "").split()),
+    ).casefold()
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _github_repository_from_url(value: Any) -> Optional[str]:
+    match = re.match(r"https?://github\.com/([^/]+/[^/#?]+)", str(value or ""), flags=re.I)
+    if not match:
+        return None
+    repository = match.group(1)
+    if repository.casefold().endswith(".git"):
+        repository = repository[:-4]
+    return repository.casefold()
+
+
+def _split_entities_from_file(filepath: Path, group_key: str) -> Dict[str, Any]:
+    stat = filepath.stat()
+    cache_key = (str(filepath.resolve()), group_key, int(stat.st_size), int(stat.st_mtime_ns))
+    cached = _SPLIT_ENTITY_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    primary_group = ""
+    actors: set[str] = set()
+    repositories: set[str] = set()
+    source_events: set[str] = set()
+    text_hashes: set[str] = set()
+    for event in _iter_file_events(filepath):
+        group_value = event.get(group_key) if group_key else None
+        if group_value is not None and str(group_value).strip():
+            primary_group = primary_group or str(group_value)
+            actors.add(f"{group_key}:{group_value}")
+        for key in ("actor_id", "user_key", "source_user_key"):
+            value = event.get(key)
+            if value is not None and str(value).strip():
+                actors.add(f"{key}:{value}")
+        repository_id = event.get("repository_id")
+        if repository_id is not None and str(repository_id).strip():
+            repositories.add(f"repository_id:{repository_id}")
+        identifier = event.get("identifier")
+        if isinstance(identifier, (list, tuple)) and identifier and str(identifier[0]).strip():
+            repositories.add(f"identifier_root:{identifier[0]}")
+        url_repository = _github_repository_from_url(event.get("url"))
+        if url_repository:
+            repositories.add(f"github_repository:{url_repository}")
+        source_event = event.get("source_event_id_sha256")
+        if source_event is not None and str(source_event).strip():
+            source_events.add(str(source_event))
+        for key in ("semantic_text", "text", "body", "message", "content", "title"):
+            value = event.get(key)
+            if value is not None and str(value).strip():
+                text_hashes.add(_normalized_split_text_hash(value))
+                break
+
+    if not primary_group:
+        primary_group = get_group_key_from_file(filepath, group_key)
+    actors.add(f"primary_group:{primary_group}")
+    result = {
+        "group": primary_group,
+        "actor_ids": frozenset(actors),
+        "repository_ids": frozenset(repositories),
+        "source_event_ids": frozenset(source_events),
+        "normalized_text_hashes": frozenset(text_hashes),
+        "carrier_id": filepath.name,
+    }
+    _SPLIT_ENTITY_CACHE[cache_key] = result
+    return result
+
+
+def _apply_actor_repository_components(entries: Sequence[FileEntry]) -> List[FileEntry]:
+    """Join actors that share a repository or paired carrier into one split group."""
+
+    groups = sorted({entry.group for entry in entries})
+    parent = {group: group for group in groups}
+
+    def find(value: str) -> str:
+        while parent[value] != value:
+            parent[value] = parent[parent[value]]
+            value = parent[value]
+        return value
+
+    def union(left: str, right: str) -> None:
+        left_root, right_root = find(left), find(right)
+        if left_root == right_root:
+            return
+        first, second = sorted((left_root, right_root))
+        parent[second] = first
+
+    for attribute in ("actor_ids", "repository_ids"):
+        owners: Dict[str, List[str]] = defaultdict(list)
+        for entry in entries:
+            for value in getattr(entry, attribute):
+                owners[value].append(entry.group)
+        for values in owners.values():
+            unique = sorted(set(values))
+            for value in unique[1:]:
+                union(unique[0], value)
+
+    # Matched matrices use the same carrier filename in both classes. Connecting
+    # those rows makes pair separation impossible even if one input omits metadata.
+    carrier_owners: Dict[str, List[str]] = defaultdict(list)
+    for entry in entries:
+        carrier_owners[entry.carrier_id].append(entry.group)
+    for values in carrier_owners.values():
+        unique = sorted(set(values))
+        for value in unique[1:]:
+            union(unique[0], value)
+
+    members: Dict[str, List[str]] = defaultdict(list)
+    for group in groups:
+        members[find(group)].append(group)
+    component_name = {
+        root: "actor_repository_component:"
+        + hashlib.sha256("\x1f".join(sorted(values)).encode("utf-8")).hexdigest()
+        for root, values in members.items()
+    }
+    return [replace(entry, group=component_name[find(entry.group)]) for entry in entries]
+
+
+def build_file_entries(
+    benign_dir: str,
+    covert_dir: str,
+    group_key: str,
+    *,
+    connect_repositories: bool = False,
+) -> List[FileEntry]:
     benign_files = sorted(Path(benign_dir).glob("*.jsonl"))
     covert_files = sorted(Path(covert_dir).glob("*.jsonl"))
 
@@ -868,12 +1028,124 @@ def build_file_entries(benign_dir: str, covert_dir: str, group_key: str) -> List
         raise ValueError(f"No usable covert JSONL files found in {covert_dir}")
 
     entries: List[FileEntry] = []
-    for path in filtered_benign_files:
-        entries.append(FileEntry(path=path, label=0, group=get_group_key_from_file(path, group_key)))
-    for path in filtered_covert_files:
-        entries.append(FileEntry(path=path, label=1, group=get_group_key_from_file(path, group_key)))
+    for label, paths in ((0, filtered_benign_files), (1, filtered_covert_files)):
+        for path in paths:
+            metadata = _split_entities_from_file(path, group_key)
+            entries.append(FileEntry(path=path, label=label, **metadata))
 
-    return entries
+    return _apply_actor_repository_components(entries) if connect_repositories else entries
+
+
+def audit_split_boundaries(
+    fit_entries: Sequence[FileEntry],
+    validation_entries: Sequence[FileEntry],
+    test_entries: Sequence[FileEntry],
+    *,
+    enforce: bool,
+) -> Dict[str, Any]:
+    partitions = {
+        "fit": list(fit_entries),
+        "validation": list(validation_entries),
+        "test": list(test_entries),
+    }
+    entity_attributes = {
+        "actor": "actor_ids",
+        "repository": "repository_ids",
+        "source_event": "source_event_ids",
+        "normalized_text": "normalized_text_hashes",
+        "carrier": "carrier_id",
+    }
+    entities: Dict[str, Dict[str, set[str]]] = {}
+    missing = {"actor": 0, "repository": 0, "source_event": 0}
+    for entity, attribute in entity_attributes.items():
+        entities[entity] = {}
+        for partition, entries in partitions.items():
+            values: set[str] = set()
+            for entry in entries:
+                raw = getattr(entry, attribute)
+                if isinstance(raw, str):
+                    values.add(raw)
+                else:
+                    values.update(raw)
+            entities[entity][partition] = values
+    for entry in [value for entries in partitions.values() for value in entries]:
+        if not entry.actor_ids:
+            missing["actor"] += 1
+        if not entry.repository_ids:
+            missing["repository"] += 1
+        if not entry.source_event_ids:
+            missing["source_event"] += 1
+
+    pairs = (("fit", "validation"), ("fit", "test"), ("validation", "test"))
+    intersections = {
+        entity: {
+            f"{left}_vs_{right}": len(values[left] & values[right])
+            for left, right in pairs
+        }
+        for entity, values in entities.items()
+    }
+    normalized_text_label_balance: Dict[str, Dict[str, Any]] = {}
+    for partition, entries in partitions.items():
+        counts: Dict[str, Dict[int, int]] = defaultdict(lambda: {0: 0, 1: 0})
+        for entry in entries:
+            for text_hash in entry.normalized_text_hashes:
+                counts[text_hash][entry.label] += 1
+        imbalanced = {
+            text_hash: {"benign_files": values[0], "covert_files": values[1]}
+            for text_hash, values in counts.items()
+            if values[0] != values[1]
+        }
+        normalized_text_label_balance[partition] = {
+            "unique_hashes": len(counts),
+            "imbalanced_hashes": len(imbalanced),
+            "sample": dict(sorted(imbalanced.items())[:10]),
+        }
+    fatal_entities = ("actor", "repository", "source_event", "carrier")
+    violations = [
+        f"{entity}:{pair}:{count}"
+        for entity in fatal_entities
+        for pair, count in intersections[entity].items()
+        if count
+    ]
+    if enforce:
+        violations.extend(
+            f"missing_{entity}_metadata:{count}"
+            for entity, count in missing.items()
+            if count
+        )
+        violations.extend(
+            f"normalized_text_label_imbalance:{partition}:{value['imbalanced_hashes']}"
+            for partition, value in normalized_text_label_balance.items()
+            if value["imbalanced_hashes"]
+        )
+    report = {
+        "schema_version": 1,
+        "policy": (
+            "actor_repository_connected_components_fail_closed"
+            if enforce
+            else "legacy_group_key_diagnostic"
+        ),
+        "enforced": bool(enforce),
+        "partition_files": {name: len(values) for name, values in partitions.items()},
+        "partition_groups": {
+            name: len({entry.group for entry in values})
+            for name, values in partitions.items()
+        },
+        "missing_metadata_files": missing,
+        "cross_partition_intersections": intersections,
+        "normalized_text_label_balance": normalized_text_label_balance,
+        "normalized_text_overlap_is_fatal": False,
+        "normalized_text_rationale": (
+            "Repeated public phrases may cross partitions, but their per-partition file "
+            "presence must be exactly label-balanced. Carrier, actor, repository, source-event, "
+            "and normalized-text label imbalance are fail-closed."
+        ),
+        "violations": violations,
+        "status": "pass" if not violations else "fail",
+    }
+    if violations and enforce:
+        raise ValueError("strict split leakage audit failed: " + ", ".join(violations))
+    return report
 
 
 def split_entries_by_group(
@@ -1442,6 +1714,23 @@ def assert_class_schema_parity(
         "benign_only": benign_only,
         "covert_only": covert_only,
     }
+
+
+def build_fit_only_schema(
+    fit_sets: Sequence[Any],
+    fit_labels: Sequence[int],
+    *,
+    allow_schema_mismatch: bool = False,
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Any]]:
+    """Learn all data-dependent feature coordinates from the fit partition only."""
+
+    parity = assert_class_schema_parity(fit_sets, fit_labels)
+    if not parity["matched"] and not allow_schema_mismatch:
+        raise ValueError(
+            "benign/covert fit feature schemas differ; source or construction leakage is present: "
+            + json.dumps(parity, sort_keys=True)
+        )
+    return build_schema(fit_sets), parity
 
 
 def feature_set_to_vector(feature_set: Any, schema: Dict[str, Dict[str, Any]]) -> np.ndarray:
@@ -2243,7 +2532,13 @@ def length_ablation_auc(
 # Evaluation modes
 # ----------------------------------------------------------------------
 def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
-    entries = build_file_entries(args.benign_dir, args.covert_dir, args.group_key)
+    strict_split_audit = bool(getattr(args, "strict_split_audit", False))
+    entries = build_file_entries(
+        args.benign_dir,
+        args.covert_dir,
+        args.group_key,
+        connect_repositories=strict_split_audit,
+    )
     max_files_per_class = getattr(args, "max_files_per_class", None)
     if max_files_per_class is not None:
         if int(max_files_per_class) < 10:
@@ -2262,6 +2557,12 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     )
     fit_entries, val_entries = split_entries_by_group(
         trainval_entries, args.validation_size, args.seed + 17, "fit/validation"
+    )
+    split_leakage_audit = audit_split_boundaries(
+        fit_entries,
+        val_entries,
+        test_entries,
+        enforce=strict_split_audit,
     )
 
     print(f"Fit files : {len(fit_entries)}")
@@ -2324,16 +2625,13 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     if len(set(y_fit)) < 2 or len(set(y_val)) < 2 or len(set(y_test)) < 2:
         raise ValueError("Fit, validation, and test splits must each contain both classes")
 
-    schema_parity = assert_class_schema_parity(
-        fit_sets + val_sets,
-        np.concatenate([y_fit, y_val]),
+    # All data-dependent coordinates are learned from fit only. Validation is
+    # reserved for threshold calibration and test remains untouched.
+    raw_schema, schema_parity = build_fit_only_schema(
+        fit_sets,
+        y_fit,
+        allow_schema_mismatch=bool(getattr(args, "allow_schema_mismatch", False)),
     )
-    if not schema_parity["matched"] and not getattr(args, "allow_schema_mismatch", False):
-        raise ValueError(
-            "benign/covert feature schemas differ; source or construction leakage is present: "
-            + json.dumps(schema_parity, sort_keys=True)
-        )
-    raw_schema = build_schema(fit_sets + val_sets)
     schema, preclassifier_normalization = apply_preclassifier_normalization_schema(
         raw_schema,
         normalization_mode,
@@ -2495,6 +2793,8 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         "semantic_prewarm": semantic_prewarm,
         "max_files_per_class": max_files_per_class,
         "feature_schema_parity": schema_parity,
+        "feature_schema_fit_scope": "fit_only",
+        "split_leakage_audit": split_leakage_audit,
         "input_sanitization": sanitization,
         "feature_dim": int(X_fit.shape[1]),
         "n_fit": int(len(y_fit)),
@@ -2566,7 +2866,13 @@ def run_bert_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         getattr(args, "bert_model_name", "google-bert/bert-base-uncased")
     ).strip()
 
-    entries = build_file_entries(args.benign_dir, args.covert_dir, args.group_key)
+    strict_split_audit = bool(getattr(args, "strict_split_audit", False))
+    entries = build_file_entries(
+        args.benign_dir,
+        args.covert_dir,
+        args.group_key,
+        connect_repositories=strict_split_audit,
+    )
     sanitization = input_sanitization_report(
         entries,
         allowed_fields=BERT_FEATURE_INPUT_ALLOWED_FIELDS,
@@ -2576,6 +2882,12 @@ def run_bert_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     )
     fit_entries, val_entries = split_entries_by_group(
         trainval_entries, args.validation_size, args.seed + 17, "fit/validation"
+    )
+    split_leakage_audit = audit_split_boundaries(
+        fit_entries,
+        val_entries,
+        test_entries,
+        enforce=strict_split_audit,
     )
 
     fit_samples = collect_text_samples(fit_entries)
@@ -2706,6 +3018,7 @@ def run_bert_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         "validation_score_diagnostics": score_diagnostics(y_val, val_scores, threshold),
         "test_score_diagnostics": score_diagnostics(y_test, test_scores, threshold),
         "input_sanitization": sanitization,
+        "split_leakage_audit": split_leakage_audit,
         "tp": threshold_metrics["tp"],
         "fp": threshold_metrics["fp"],
         "tn": threshold_metrics["tn"],
