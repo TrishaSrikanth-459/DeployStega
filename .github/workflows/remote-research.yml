@@ -80,10 +80,12 @@ jobs:
       - name: Verify locked capacity-sharded execution schedule
         if: inputs.mode == 'permutation_development'
         run: |
-          prereg=docs/preregistration_trace_permutation_v3_development_execution_v2.json
-          test "$(jq -r .status "$prereg")" = locked_before_v5_development_detector_execution
-          test "$(jq -r .reason.detector_outcomes_observed_before_amendment "$prereg")" = false
-          test "$(jq -r .unchanged.expected_result_cells "$prereg")" = 80
+          prereg=docs/preregistration_trace_permutation_v6_leakage_safe_development.json
+          test "$(jq -r .status "$prereg")" = locked_before_v6_leakage_safe_development_execution
+          test "$(jq -r .input.archive_sha256 "$prereg")" = 0164f83cce6f74ca6273108b84613896db3c04e2726fb850a145f658db74e507
+          test "$(jq -r .detector.split_group "$prereg")" = actor_repository_connected_components
+          test "$(jq -r .detector.feature_schema_fit_scope "$prereg")" = fit_only
+          test "$(jq -r .analysis.expected_result_cells "$prereg")" = 80
           test "$(jq -r .schedule.jobs "$prereg")" = 4
           test "$(jq -r .schedule.cells_per_job "$prereg")" = 20
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

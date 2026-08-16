@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "status": "locked_before_v6_leakage_safe_development_execution",
+  "analysis_name": "DeployStega trace-permutation v6 leakage-safe development rerun",
+  "evidence_stage": "development_only",
+  "paper_claim_eligible": false,
+  "final_partition_acquired": false,
+  "timing": {
+    "v5_detector_outcomes_observed_before_this_record": true,
+    "v6_detector_outcomes_observed_before_this_record": false,
+    "reason": "The v5 post-run leakage audit found repository crossings and fit-plus-validation schema construction. This record locks the corrective mechanics before any v6 detector execution."
+  },
+  "input": {
+    "release_tag": "trace-permutation-v3-development-v5-31901613640",
+    "asset": "deploystega-v3-development-v5-inputs-31901613640.tar.gz",
+    "archive_sha256": "0164f83cce6f74ca6273108b84613896db3c04e2726fb850a145f658db74e507",
+    "capacity_manifest": "v3-development-inputs/capacity_manifest.json",
+    "reuse_rationale": "The encoder, carrier sample, payloads, capacity budgets, and development partition remain frozen; only detector leakage controls change."
+  },
+  "detector": {
+    "split_group": "actor_repository_connected_components",
+    "paired_carriers_forced_into_same_component": true,
+    "fatal_cross_partition_entities": [
+      "actor",
+      "repository",
+      "source_event",
+      "carrier"
+    ],
+    "normalized_text_policy": "cross-partition intersections recorded; per-partition file-presence counts must be exactly label-balanced",
+    "feature_schema_fit_scope": "fit_only",
+    "validation_use": "threshold_calibration_only",
+    "test_use": "single_evaluation_after_fit_and_validation",
+    "feature_family": "cross",
+    "classifier": "random_forest",
+    "model_revisions_immutable": true
+  },
+  "analysis": {
+    "capacity_settings_useful_bits": [32, 64, 128, 256],
+    "arms": ["no_payload", "deploystega"],
+    "observer_views": ["raw", "drop_lm_length"],
+    "seeds": [42, 43, 44, 45, 46],
+    "equivalence_region": [0.45, 0.55],
+    "expected_result_cells": 80,
+    "interpretation": "development diagnostic only; neither a complete five-arm capacity-matched result nor final-partition evidence"
+  },
+  "schedule": {
+    "jobs": 4,
+    "cells_per_job": 20,
+    "fail_fast": false,
+    "partial_artifact_after_each_job": true
+  }
+}
