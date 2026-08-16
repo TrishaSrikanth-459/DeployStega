@@ -139,10 +139,17 @@ def _bytes(bits: Sequence[int]) -> bytes:
 
 
 def _slot_bit_lengths(useful_bits: int, slots: int) -> list[int]:
+    if useful_bits < 1 or slots < 1:
+        raise ValueError("useful bits and slots must both be positive")
     quotient, remainder = divmod(useful_bits, slots)
     values = [quotient + (1 if index < remainder else 0) for index in range(slots)]
-    if any(value < 1 for value in values):
-        raise ValueError("Huffman slots cannot exceed useful payload bits")
+    # A capacity-matched comparison can intentionally allocate more common
+    # carrier slots than there are useful bits.  The remaining slots are
+    # deterministic cover-only draws (zero useful bits), not hidden payload.
+    # Keeping them is necessary to hold activity volume and the slot budget
+    # constant across all arms.
+    if sum(values) != useful_bits or any(value < 0 for value in values):
+        raise ValueError("invalid Huffman useful-bit allocation")
     return values
 
 
@@ -232,10 +239,10 @@ class GPT2HuffmanCodec:
                 raise ValueError("observed token is outside the Huffman top-k set")
             recovered.extend(codes[positions[0]])
             prefix.append(int(selected_id))
-            if len(recovered) >= useful_bits:
-                break
         if len(recovered) < useful_bits:
             raise ValueError("observed text does not contain the declared useful bits")
+        if any(recovered[useful_bits:]):
+            raise ValueError("observed text has non-zero Huffman padding bits")
         return recovered[:useful_bits]
 
 

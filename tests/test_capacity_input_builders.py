@@ -18,7 +18,11 @@ from routing.semantic.selection_encoder import (
 )
 from scripts.build_capacity_split import build_capacity_split
 from scripts.collect_gharchive_corpus import content_slot_count
-from scripts.huffman_gpt2_baseline import _huffman_tree, _stored_huffman_text
+from scripts.huffman_gpt2_baseline import (
+    _huffman_tree,
+    _slot_bit_lengths,
+    _stored_huffman_text,
+)
 from scripts.select_capacity_partition import select_partition
 
 
@@ -313,3 +317,11 @@ def test_huffman_tree_is_deterministic_and_prefix_free():
 def test_huffman_decoder_preserves_gpt2_whitespace_tokens():
     text = " leading and trailing whitespace \n"
     assert _stored_huffman_text({"semantic_text": text}) == text
+
+
+def test_huffman_capacity_matching_allows_cover_only_slots():
+    lengths = _slot_bit_lengths(32, 39)
+    assert len(lengths) == 39
+    assert sum(lengths) == 32
+    assert lengths.count(0) == 7
+    assert set(lengths) == {0, 1}

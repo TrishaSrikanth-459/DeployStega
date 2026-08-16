@@ -209,7 +209,7 @@ jobs:
           compression-level: 6
 
   evaluate-full:
-    if: inputs.mode == 'historical_full' || inputs.mode == 'matched' || inputs.mode == 'capacity'
+    if: inputs.mode == 'historical_full' || inputs.mode == 'matched'
     needs: [audit, precompute-full]
     runs-on: ubuntu-latest
     timeout-minutes: 350
@@ -258,8 +258,6 @@ jobs:
             python scripts/run_historical_benchmark.py --benign-dir datasets/deploystega_bench_public_20260606/benign_traces --covert-dir datasets/deploystega_bench_public_20260606/covert_traces --output-root "$RUNNER_TEMP/results/evaluation" --observer-views raw,drop_lm_length --legacy-schema-mismatch-diagnostic "${common[@]}"
           elif [[ "$MODE" == matched ]]; then
             python scripts/run_matched_baselines.py --matrix "$MANIFEST" --output-root "$RUNNER_TEMP/results/evaluation" "${common[@]}"
-          elif [[ "$MODE" == capacity ]]; then
-            python scripts/run_capacity_matrix.py --capacity-manifest "$MANIFEST" --output-root "$RUNNER_TEMP/results/evaluation" "${common[@]}"
           else
             python scripts/run_capacity_matrix.py --capacity-manifest "$MANIFEST" --output-root "$RUNNER_TEMP/results/evaluation" --allow-development-incomplete "${common[@]}"
           fi
@@ -293,6 +291,149 @@ jobs:
         with:
           name: ${{ inputs.mode }}-results-${{ github.run_id }}
           path: ${{ runner.temp }}/results
+          retention-days: 7
+          compression-level: 9
+
+  evaluate-capacity:
+    if: inputs.mode == 'capacity'
+    needs: [audit, precompute-full]
+    strategy:
+      fail-fast: false
+      matrix:
+        capacity: [32, 64, 128, 256]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Restore hash-verified corrected inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.bundle_release_tag }}
+          BUNDLE_ASSET: ${{ inputs.bundle_asset }}
+          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+          MANIFEST_RELATIVE: ${{ inputs.manifest }}
+        run: |
+          scripts/restore_release_capacity_bundle.sh \
+            "$RELEASE_TAG" "$BUNDLE_ASSET" "$BUNDLE_SHA256" "$MANIFEST_RELATIVE" \
+            "$RUNNER_TEMP/input-download" "$RUNNER_TEMP/input-bundle"
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
+        with:
+          version: "0.8.10"
+          enable-cache: true
+      - run: uv pip install --system -r requirements-remote.lock --torch-backend cpu
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: semantic-shard-*-${{ github.run_id }}
+          path: ${{ runner.temp }}/shards
+          merge-multiple: true
+      - name: Merge immutable semantic checkpoints
+        run: |
+          args=()
+          while IFS= read -r file; do args+=(--input "$file"); done < <(find "$RUNNER_TEMP/shards" -name 'shard_*.sqlite3' -type f | sort)
+          python scripts/semantic_disk_cache.py merge "${args[@]}" --output "$RUNNER_TEMP/semantic.sqlite3"
+      - name: Run one complete frozen five-arm capacity
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+          SEEDS: ${{ inputs.seeds }}
+          CAPACITY: ${{ matrix.capacity }}
+        run: |
+          MANIFEST="${DEPLOYSTEGA_MANIFEST:-$MANIFEST}"
+          mkdir -p "$RUNNER_TEMP/results/evaluation"
+          python scripts/run_capacity_matrix.py \
+            --capacity-manifest "$MANIFEST" \
+            --output-root "$RUNNER_TEMP/results/evaluation" \
+            --only-capacity-bits "$CAPACITY" \
+            --observer-views raw,drop_lm_length \
+            --seeds "$SEEDS" \
+            --semantic-lm-revision "$LM_REVISION" \
+            --semantic-embedding-revision "$EMBEDDING_REVISION" \
+            --semantic-cache-path "$RUNNER_TEMP/semantic.sqlite3"
+      - name: Bind partial-result provenance
+        if: always()
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+        run: |
+          MANIFEST="${DEPLOYSTEGA_MANIFEST:-$MANIFEST}"
+          audit_args=(--mode capacity --manifest "$MANIFEST" --output "$RUNNER_TEMP/results/input-audit.json")
+          if [[ -n "${DEPLOYSTEGA_BUNDLE_REPORT:-}" ]]; then
+            audit_args+=(--bundle-report "$DEPLOYSTEGA_BUNDLE_REPORT")
+          fi
+          python scripts/audit_remote_research_inputs.py "${audit_args[@]}"
+          python scripts/write_remote_run_provenance.py \
+            --mode capacity \
+            --result-root "$RUNNER_TEMP/results" \
+            --audit-report "$RUNNER_TEMP/results/input-audit.json" \
+            --output "$RUNNER_TEMP/results/provenance.json" \
+            --semantic-lm-revision "$LM_REVISION" \
+            --semantic-embedding-revision "$EMBEDDING_REVISION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: capacity-five-arm-${{ matrix.capacity }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 9
+
+  aggregate-capacity:
+    if: inputs.mode == 'capacity'
+    needs: [audit, evaluate-capacity]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Restore hash-verified corrected inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.bundle_release_tag }}
+          BUNDLE_ASSET: ${{ inputs.bundle_asset }}
+          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+          MANIFEST_RELATIVE: ${{ inputs.manifest }}
+        run: |
+          scripts/restore_release_capacity_bundle.sh \
+            "$RELEASE_TAG" "$BUNDLE_ASSET" "$BUNDLE_SHA256" "$MANIFEST_RELATIVE" \
+            "$RUNNER_TEMP/input-download" "$RUNNER_TEMP/input-bundle"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: capacity-five-arm-*-${{ github.run_id }}
+          path: ${{ runner.temp }}/parts
+          merge-multiple: false
+      - name: Combine all independently completed capacities
+        run: |
+          python scripts/combine_capacity_results.py \
+            --parts-root "$RUNNER_TEMP/parts" \
+            --output-root "$RUNNER_TEMP/final-results/evaluation" \
+            --expected-capacities 32,64,128,256
+      - name: Bind aggregate provenance
+        if: always()
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+        run: |
+          MANIFEST="${DEPLOYSTEGA_MANIFEST:-$MANIFEST}"
+          audit_args=(--mode capacity --manifest "$MANIFEST" --output "$RUNNER_TEMP/final-results/input-audit.json")
+          if [[ -n "${DEPLOYSTEGA_BUNDLE_REPORT:-}" ]]; then
+            audit_args+=(--bundle-report "$DEPLOYSTEGA_BUNDLE_REPORT")
+          fi
+          python scripts/audit_remote_research_inputs.py "${audit_args[@]}"
+          python scripts/write_remote_run_provenance.py \
+            --mode capacity \
+            --result-root "$RUNNER_TEMP/final-results" \
+            --audit-report "$RUNNER_TEMP/final-results/input-audit.json" \
+            --output "$RUNNER_TEMP/final-results/provenance.json" \
+            --semantic-lm-revision "$LM_REVISION" \
+            --semantic-embedding-revision "$EMBEDDING_REVISION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: capacity-results-${{ github.run_id }}
+          path: ${{ runner.temp }}/final-results
+          if-no-files-found: warn
           retention-days: 7
           compression-level: 9
 
