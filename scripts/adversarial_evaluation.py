@@ -1042,7 +1042,12 @@ def audit_split_boundaries(
     test_entries: Sequence[FileEntry],
     *,
     enforce: bool,
+    recurrent_text_policy: str = "fatal",
 ) -> Dict[str, Any]:
+    if recurrent_text_policy not in {"fatal", "diagnostic"}:
+        raise ValueError(
+            "recurrent_text_policy must be one of {'fatal', 'diagnostic'}"
+        )
     partitions = {
         "fit": list(fit_entries),
         "validation": list(validation_entries),
@@ -1125,11 +1130,12 @@ def audit_split_boundaries(
             for entity, count in missing.items()
             if count
         )
-        violations.extend(
-            f"normalized_text_label_imbalance:{partition}:{value['imbalanced_hashes']}"
-            for partition, value in normalized_text_label_balance.items()
-            if value["imbalanced_hashes"]
-        )
+        if recurrent_text_policy == "fatal":
+            violations.extend(
+                f"normalized_text_label_imbalance:{partition}:{value['imbalanced_hashes']}"
+                for partition, value in normalized_text_label_balance.items()
+                if value["imbalanced_hashes"]
+            )
     report = {
         "schema_version": 1,
         "policy": (
@@ -1147,13 +1153,19 @@ def audit_split_boundaries(
         "cross_partition_intersections": intersections,
         "normalized_text_label_balance": normalized_text_label_balance,
         "normalized_text_overlap_is_fatal": False,
+        "normalized_text_label_imbalance_policy": recurrent_text_policy,
+        "normalized_text_label_imbalance_is_fatal": (
+            bool(enforce) and recurrent_text_policy == "fatal"
+        ),
         "normalized_text_balance_scope": "cross_partition_recurrence_only",
         "normalized_text_rationale": (
-            "Partition-unique text is arm signal rather than leakage. Exact normalized text "
-            "that recurs across partitions may be a repeated public phrase, but its "
-            "per-partition file presence must be exactly label-balanced. Carrier, actor, "
-            "repository, source-event, and cross-partition normalized-text label imbalance "
-            "are fail-closed."
+            "Exact normalized text recurrence is always measured. For a text-preserving "
+            "arm, per-partition label imbalance is fatal because the paired benign and "
+            "covert files must contain identical text sets. For a declared text-generating "
+            "arm, recurrence is an observable property of the frozen channel distribution, "
+            "not source-corpus or identity leakage; it is reported without suppressing the "
+            "channel signal. Actor, repository, source-event, and carrier intersections "
+            "remain fail-closed for every arm."
         ),
         "violations": violations,
         "status": "pass" if not violations else "fail",

@@ -158,6 +158,37 @@ def test_strict_audit_rejects_cross_partition_text_label_imbalance(tmp_path):
         evaluation.audit_split_boundaries(fit, validation, test, enforce=True)
 
 
+def test_generated_text_recurrence_is_reported_without_becoming_identity_leakage(tmp_path):
+    benign, covert = _paired_fixture(tmp_path)
+    for name in ("trace_002.jsonl", "trace_003.jsonl"):
+        value = json.loads((covert / name).read_text(encoding="utf-8"))
+        value["semantic_text"] = "shared generated baseline output"
+        (covert / name).write_text(json.dumps(value) + "\n", encoding="utf-8")
+    entries = evaluation.build_file_entries(
+        str(benign),
+        str(covert),
+        "user_key",
+        connect_repositories=True,
+    )
+    fit = [entry for entry in entries if entry.carrier_id == "trace_000.jsonl"]
+    validation = [entry for entry in entries if entry.carrier_id == "trace_002.jsonl"]
+    test = [entry for entry in entries if entry.carrier_id == "trace_003.jsonl"]
+
+    report = evaluation.audit_split_boundaries(
+        fit,
+        validation,
+        test,
+        enforce=True,
+        recurrent_text_policy="diagnostic",
+    )
+
+    assert report["status"] == "pass"
+    assert report["normalized_text_label_imbalance_policy"] == "diagnostic"
+    assert report["normalized_text_label_imbalance_is_fatal"] is False
+    assert report["normalized_text_label_balance"]["validation"]["imbalanced_hashes"] == 1
+    assert report["normalized_text_label_balance"]["test"]["imbalanced_hashes"] == 1
+
+
 def test_fit_only_schema_excludes_validation_only_coordinates():
     fit_sets = [
         FeatureSet({"shared": [1.0]}),
@@ -224,6 +255,51 @@ def test_all_arm_preflight_accepts_generated_partition_unique_text(tmp_path):
     assert [(item["arm"], item["seed"], item["status"]) for item in reports] == [
         ("huffman_gpt2", 42, "pass")
     ]
+    assert reports[0]["text_behavior"] == "text_generating"
+    assert reports[0]["recurrent_text_policy"] == "diagnostic"
+
+
+def test_all_arm_preflight_reports_recurrent_generated_text(tmp_path):
+    benign, covert = _paired_fixture(tmp_path)
+    for path in sorted(covert.glob("*.jsonl")):
+        value = json.loads(path.read_text(encoding="utf-8"))
+        value["semantic_text"] = "shared generated baseline output"
+        path.write_text(json.dumps(value) + "\n", encoding="utf-8")
+
+    reports = matched._preflight_split_audits(
+        benign_dir=benign,
+        arms={"mec": {"covert_dir": covert}},
+        seeds=[42],
+        test_size=0.25,
+        validation_size=0.34,
+        minimum_test_groups=1,
+    )
+
+    audit = reports[0]["split_leakage_audit"]
+    assert reports[0]["status"] == "pass"
+    assert reports[0]["recurrent_text_policy"] == "diagnostic"
+    assert any(
+        value["imbalanced_hashes"] > 0
+        for value in audit["normalized_text_label_balance"].values()
+    )
+
+
+def test_all_arm_preflight_keeps_recurrent_text_fatal_for_preserving_arm(tmp_path):
+    benign, covert = _paired_fixture(tmp_path)
+    for path in sorted(covert.glob("*.jsonl")):
+        value = json.loads(path.read_text(encoding="utf-8"))
+        value["semantic_text"] = "shared generated baseline output"
+        path.write_text(json.dumps(value) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="normalized_text_label_imbalance"):
+        matched._preflight_split_audits(
+            benign_dir=benign,
+            arms={"deploystega": {"covert_dir": covert}},
+            seeds=[42],
+            test_size=0.25,
+            validation_size=0.34,
+            minimum_test_groups=1,
+        )
 
 
 def test_score_map_uses_carrier_identity_when_component_contains_multiple_traces(tmp_path):
