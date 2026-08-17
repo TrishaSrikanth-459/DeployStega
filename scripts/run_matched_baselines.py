@@ -352,8 +352,20 @@ def _preflight_split_audits(
     minimum_test_groups: int,
 ) -> List[Dict[str, Any]]:
     """Validate every arm/seed split before the first detector outcome."""
+    text_preserving_arms = {"no_payload", "deploystega"}
+    text_generating_arms = {"random_selection", "huffman_gpt2", "mec"}
     reports: List[Dict[str, Any]] = []
     for arm_name, arm in sorted(arms.items()):
+        if arm_name in text_preserving_arms:
+            text_behavior = "text_preserving"
+            recurrent_text_policy = "fatal"
+        elif arm_name in text_generating_arms:
+            text_behavior = "text_generating"
+            recurrent_text_policy = "diagnostic"
+        else:
+            raise MatchedMatrixError(
+                f"arm {arm_name!r} has no declared text behavior for split preflight"
+            )
         entries = build_file_entries(
             str(benign_dir),
             str(arm["covert_dir"]),
@@ -378,6 +390,7 @@ def _preflight_split_audits(
                 validation_entries,
                 test_entries,
                 enforce=True,
+                recurrent_text_policy=recurrent_text_policy,
             )
             observed_test_groups = len({entry.group for entry in test_entries})
             if observed_test_groups < minimum_test_groups:
@@ -390,6 +403,8 @@ def _preflight_split_audits(
                     "arm": arm_name,
                     "seed": seed,
                     "status": audit["status"],
+                    "text_behavior": text_behavior,
+                    "recurrent_text_policy": recurrent_text_policy,
                     "test_groups": observed_test_groups,
                     "split_leakage_audit": audit,
                 }
