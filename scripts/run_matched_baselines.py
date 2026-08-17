@@ -28,8 +28,11 @@ sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 from adversarial_evaluation import (  # noqa: E402
+    audit_split_boundaries,
+    build_file_entries,
     require_immutable_model_revision,
     run_engineered_evaluation,
+    split_entries_by_group,
 )
 from equivalence import auc_equivalence_decision  # noqa: E402
 from routing.trace_permutation import (  # noqa: E402
@@ -69,12 +72,23 @@ def _write_live_checkpoint(
     expected_run_count: int,
     status: str,
 ) -> None:
+    # Keep incomplete shards metric-blind. Full metrics are written only to
+    # matched_baseline_results.json after every preregistered cell completes.
+    public_runs = [
+        {
+            "observer_view": run["observer_view"],
+            "seed": run["seed"],
+            "arm": run["arm"],
+            "status": "completed",
+        }
+        for run in runs
+    ]
     checkpoint = {
         "schema_version": 1,
         "status": status,
         "expected_run_count": expected_run_count,
         "completed_run_count": len(runs),
-        "runs": list(runs),
+        "runs": public_runs,
     }
     destination = output_root / "preliminary_results.json"
     temporary = destination.with_suffix(".json.tmp")
@@ -328,6 +342,61 @@ def _paired_auc_delta(
     }
 
 
+def _preflight_split_audits(
+    *,
+    benign_dir: Path,
+    arms: Mapping[str, Mapping[str, Any]],
+    seeds: Sequence[int],
+    test_size: float,
+    validation_size: float,
+    minimum_test_groups: int,
+) -> List[Dict[str, Any]]:
+    """Validate every arm/seed split before the first detector outcome."""
+    reports: List[Dict[str, Any]] = []
+    for arm_name, arm in sorted(arms.items()):
+        entries = build_file_entries(
+            str(benign_dir),
+            str(arm["covert_dir"]),
+            "user_key",
+            connect_repositories=True,
+        )
+        for seed in seeds:
+            trainval_entries, test_entries = split_entries_by_group(
+                entries,
+                test_size,
+                seed,
+                f"preflight train/test arm={arm_name} seed={seed}",
+            )
+            fit_entries, validation_entries = split_entries_by_group(
+                trainval_entries,
+                validation_size,
+                seed + 17,
+                f"preflight fit/validation arm={arm_name} seed={seed}",
+            )
+            audit = audit_split_boundaries(
+                fit_entries,
+                validation_entries,
+                test_entries,
+                enforce=True,
+            )
+            observed_test_groups = len({entry.group for entry in test_entries})
+            if observed_test_groups < minimum_test_groups:
+                raise MatchedMatrixError(
+                    f"arm {arm_name!r}, seed={seed} has {observed_test_groups} test groups; "
+                    f"minimum is {minimum_test_groups}"
+                )
+            reports.append(
+                {
+                    "arm": arm_name,
+                    "seed": seed,
+                    "status": audit["status"],
+                    "test_groups": observed_test_groups,
+                    "split_leakage_audit": audit,
+                }
+            )
+    return reports
+
+
 def run_matrix(
     *,
     matrix_path: Path,
@@ -368,6 +437,14 @@ def run_matrix(
         matrix,
         manifest_dir=matrix_path.parent.resolve(),
         allow_incomplete=allow_incomplete,
+    )
+    split_preflight = _preflight_split_audits(
+        benign_dir=benign_dir,
+        arms=arms,
+        seeds=seeds,
+        test_size=test_size,
+        validation_size=validation_size,
+        minimum_test_groups=minimum_test_groups,
     )
     output_root.mkdir(parents=True, exist_ok=True)
     runs: List[Dict[str, Any]] = []
@@ -486,12 +563,6 @@ def run_matrix(
                             "observer_view": view,
                             "seed": seed,
                             "arm": arm_name,
-                            "roc_auc": run_record["roc_auc"],
-                            "auc_ci_low": run_record["auc_ci_low"],
-                            "auc_ci_high": run_record["auc_ci_high"],
-                            "equivalence_status": run_record[
-                                "preregistered_equivalence"
-                            ]["status"],
                             "completed_run_count": len(runs),
                             "expected_run_count": expected_run_count,
                         },
@@ -527,6 +598,7 @@ def run_matrix(
         "schema_version": 1,
         "matrix": str(matrix_path.resolve()),
         "validation": validation,
+        "split_preflight": split_preflight,
         "observer_views": list(observer_views),
         "seeds": list(seeds),
         "features": features,

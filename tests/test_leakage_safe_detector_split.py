@@ -110,22 +110,52 @@ def test_strict_audit_rejects_repository_crossing(tmp_path):
         evaluation.audit_split_boundaries(fit, validation, test, enforce=True)
 
 
-def test_strict_audit_rejects_normalized_text_label_imbalance(tmp_path):
+def test_strict_audit_allows_partition_unique_text_label_signal(tmp_path):
     benign, covert = _paired_fixture(tmp_path)
+    for path in sorted(covert.glob("*.jsonl")):
+        value = json.loads(path.read_text(encoding="utf-8"))
+        value["semantic_text"] = f"generated text for {path.stem}"
+        path.write_text(json.dumps(value) + "\n", encoding="utf-8")
     entries = evaluation.build_file_entries(
         str(benign),
         str(covert),
         "user_key",
         connect_repositories=True,
     )
-    fit = [
-        entry
-        for entry in entries
-        if entry.carrier_id == "trace_000.jsonl" and entry.label == 0
-    ]
+    trainval, test = evaluation.split_entries_by_group(entries, 0.25, 42, "train/test")
+    fit, validation = evaluation.split_entries_by_group(
+        trainval,
+        0.34,
+        59,
+        "fit/validation",
+    )
+
+    report = evaluation.audit_split_boundaries(fit, validation, test, enforce=True)
+
+    assert report["status"] == "pass"
+    assert report["normalized_text_balance_scope"] == "cross_partition_recurrence_only"
+
+
+def test_strict_audit_rejects_cross_partition_text_label_imbalance(tmp_path):
+    benign, covert = _paired_fixture(tmp_path)
+    repeated = json.loads((covert / "trace_002.jsonl").read_text(encoding="utf-8"))
+    repeated["semantic_text"] = "message for event-a"
+    (covert / "trace_002.jsonl").write_text(
+        json.dumps(repeated) + "\n",
+        encoding="utf-8",
+    )
+    entries = evaluation.build_file_entries(
+        str(benign),
+        str(covert),
+        "user_key",
+        connect_repositories=True,
+    )
+    fit = [entry for entry in entries if entry.carrier_id == "trace_000.jsonl"]
+    validation = [entry for entry in entries if entry.carrier_id == "trace_002.jsonl"]
+    test = [entry for entry in entries if entry.carrier_id == "trace_003.jsonl"]
 
     with pytest.raises(ValueError, match="normalized_text_label_imbalance"):
-        evaluation.audit_split_boundaries(fit, [], [], enforce=True)
+        evaluation.audit_split_boundaries(fit, validation, test, enforce=True)
 
 
 def test_fit_only_schema_excludes_validation_only_coordinates():
@@ -142,6 +172,58 @@ def test_fit_only_schema_excludes_validation_only_coordinates():
     assert "shared" in schema
     assert "validation_only" not in schema
     assert evaluation.vectorize_feature_sets([validation_only], schema).shape[1] == 12
+
+
+def test_incomplete_checkpoint_does_not_disclose_metrics(tmp_path):
+    matched._write_live_checkpoint(
+        output_root=tmp_path,
+        runs=[
+            {
+                "observer_view": "raw",
+                "seed": 42,
+                "arm": "deploystega",
+                "roc_auc": 0.99,
+                "auc_ci_low": 0.98,
+                "auc_ci_high": 1.0,
+            }
+        ],
+        expected_run_count=50,
+        status="in_progress",
+    )
+
+    checkpoint = json.loads(
+        (tmp_path / "preliminary_results.json").read_text(encoding="utf-8")
+    )
+    assert checkpoint["completed_run_count"] == 1
+    assert checkpoint["runs"] == [
+        {
+            "observer_view": "raw",
+            "seed": 42,
+            "arm": "deploystega",
+            "status": "completed",
+        }
+    ]
+
+
+def test_all_arm_preflight_accepts_generated_partition_unique_text(tmp_path):
+    benign, covert = _paired_fixture(tmp_path)
+    for path in sorted(covert.glob("*.jsonl")):
+        value = json.loads(path.read_text(encoding="utf-8"))
+        value["semantic_text"] = f"generated baseline text for {path.stem}"
+        path.write_text(json.dumps(value) + "\n", encoding="utf-8")
+
+    reports = matched._preflight_split_audits(
+        benign_dir=benign,
+        arms={"huffman_gpt2": {"covert_dir": covert}},
+        seeds=[42],
+        test_size=0.25,
+        validation_size=0.34,
+        minimum_test_groups=1,
+    )
+
+    assert [(item["arm"], item["seed"], item["status"]) for item in reports] == [
+        ("huffman_gpt2", 42, "pass")
+    ]
 
 
 def test_score_map_uses_carrier_identity_when_component_contains_multiple_traces(tmp_path):

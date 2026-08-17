@@ -1084,6 +1084,17 @@ def audit_split_boundaries(
         }
         for entity, values in entities.items()
     }
+    # Partition-unique text is an observable property of an arm, not leakage.
+    # Apply the paired-text rule only to exact normalized text that actually
+    # recurs across detector partitions; otherwise generative baselines are
+    # rejected merely for generating new text.
+    cross_partition_text_hashes = set().union(
+        *(
+            entities["normalized_text"][left]
+            & entities["normalized_text"][right]
+            for left, right in pairs
+        )
+    )
     normalized_text_label_balance: Dict[str, Dict[str, Any]] = {}
     for partition, entries in partitions.items():
         counts: Dict[str, Dict[int, int]] = defaultdict(lambda: {0: 0, 1: 0})
@@ -1093,10 +1104,11 @@ def audit_split_boundaries(
         imbalanced = {
             text_hash: {"benign_files": values[0], "covert_files": values[1]}
             for text_hash, values in counts.items()
-            if values[0] != values[1]
+            if text_hash in cross_partition_text_hashes and values[0] != values[1]
         }
         normalized_text_label_balance[partition] = {
             "unique_hashes": len(counts),
+            "cross_partition_hashes": len(set(counts) & cross_partition_text_hashes),
             "imbalanced_hashes": len(imbalanced),
             "sample": dict(sorted(imbalanced.items())[:10]),
         }
@@ -1135,10 +1147,13 @@ def audit_split_boundaries(
         "cross_partition_intersections": intersections,
         "normalized_text_label_balance": normalized_text_label_balance,
         "normalized_text_overlap_is_fatal": False,
+        "normalized_text_balance_scope": "cross_partition_recurrence_only",
         "normalized_text_rationale": (
-            "Repeated public phrases may cross partitions, but their per-partition file "
-            "presence must be exactly label-balanced. Carrier, actor, repository, source-event, "
-            "and normalized-text label imbalance are fail-closed."
+            "Partition-unique text is arm signal rather than leakage. Exact normalized text "
+            "that recurs across partitions may be a repeated public phrase, but its "
+            "per-partition file presence must be exactly label-balanced. Carrier, actor, "
+            "repository, source-event, and cross-partition normalized-text label imbalance "
+            "are fail-closed."
         ),
         "violations": violations,
         "status": "pass" if not violations else "fail",
