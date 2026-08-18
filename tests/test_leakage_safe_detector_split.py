@@ -190,7 +190,10 @@ def test_generated_text_recurrence_is_reported_without_becoming_identity_leakage
     assert report["normalized_text_label_balance"]["test"]["imbalanced_hashes"] == 1
 
 
-def test_engineered_evaluation_propagates_generated_text_policy(tmp_path, monkeypatch):
+def test_engineered_split_preparation_propagates_generated_text_policy(
+    tmp_path,
+    monkeypatch,
+):
     benign, covert = _paired_fixture(tmp_path)
 
     class ExpectedAuditStop(Exception):
@@ -215,7 +218,7 @@ def test_engineered_evaluation_propagates_generated_text_policy(tmp_path, monkey
     )
 
     with pytest.raises(ExpectedAuditStop):
-        evaluation.run_engineered_evaluation(args)
+        evaluation.prepare_engineered_evaluation_split(args)
 
 
 def test_fit_only_schema_excludes_validation_only_coordinates():

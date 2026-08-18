@@ -2558,7 +2558,21 @@ def length_ablation_auc(
 # ----------------------------------------------------------------------
 # Evaluation modes
 # ----------------------------------------------------------------------
-def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
+def prepare_engineered_evaluation_split(
+    args: argparse.Namespace,
+) -> Tuple[
+    List[FileEntry],
+    Dict[str, Any],
+    List[FileEntry],
+    List[FileEntry],
+    List[FileEntry],
+    Dict[str, Any],
+]:
+    """Build and audit the exact split used by engineered evaluation.
+
+    Matched-matrix preflight calls this same function before any detector cell,
+    so arm-specific leakage policy cannot diverge between preflight and runtime.
+    """
     strict_split_audit = bool(getattr(args, "strict_split_audit", False))
     recurrent_text_policy = str(
         getattr(args, "recurrent_text_policy", "fatal") or "fatal"
@@ -2595,6 +2609,25 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         enforce=strict_split_audit,
         recurrent_text_policy=recurrent_text_policy,
     )
+    return (
+        entries,
+        sanitization,
+        fit_entries,
+        val_entries,
+        test_entries,
+        split_leakage_audit,
+    )
+
+
+def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
+    (
+        entries,
+        sanitization,
+        fit_entries,
+        val_entries,
+        test_entries,
+        split_leakage_audit,
+    ) = prepare_engineered_evaluation_split(args)
 
     print(f"Fit files : {len(fit_entries)}")
     print(f"Val files : {len(val_entries)}")
