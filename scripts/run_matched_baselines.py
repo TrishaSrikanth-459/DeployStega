@@ -49,6 +49,8 @@ REQUIRED_PRIMARY_ARMS = {
     "mec",
 }
 PAYLOAD_ARMS_EXEMPT = {"no_payload"}
+TEXT_PRESERVING_ARMS = {"no_payload", "deploystega"}
+TEXT_GENERATING_ARMS = {"random_selection", "huffman_gpt2", "mec"}
 TEXT_KEYS = {"semantic_text", "text", "body", "message", "content", "title"}
 IGNORED_STRUCTURAL_KEYS = {
     "semantic_label",
@@ -63,6 +65,17 @@ IGNORED_STRUCTURAL_KEYS = {
 
 class MatchedMatrixError(ValueError):
     pass
+
+
+def _text_policy_for_arm(arm_name: str) -> Tuple[str, str]:
+    """Return the frozen text behavior and recurrence policy for an arm."""
+    if arm_name in TEXT_PRESERVING_ARMS:
+        return "text_preserving", "fatal"
+    if arm_name in TEXT_GENERATING_ARMS:
+        return "text_generating", "diagnostic"
+    raise MatchedMatrixError(
+        f"arm {arm_name!r} has no declared text behavior for split preflight"
+    )
 
 
 def _write_live_checkpoint(
@@ -352,20 +365,9 @@ def _preflight_split_audits(
     minimum_test_groups: int,
 ) -> List[Dict[str, Any]]:
     """Validate every arm/seed split before the first detector outcome."""
-    text_preserving_arms = {"no_payload", "deploystega"}
-    text_generating_arms = {"random_selection", "huffman_gpt2", "mec"}
     reports: List[Dict[str, Any]] = []
     for arm_name, arm in sorted(arms.items()):
-        if arm_name in text_preserving_arms:
-            text_behavior = "text_preserving"
-            recurrent_text_policy = "fatal"
-        elif arm_name in text_generating_arms:
-            text_behavior = "text_generating"
-            recurrent_text_policy = "diagnostic"
-        else:
-            raise MatchedMatrixError(
-                f"arm {arm_name!r} has no declared text behavior for split preflight"
-            )
+        text_behavior, recurrent_text_policy = _text_policy_for_arm(arm_name)
         entries = build_file_entries(
             str(benign_dir),
             str(arm["covert_dir"]),
@@ -479,6 +481,7 @@ def run_matrix(
     for view in observer_views:
         for seed in seeds:
             for arm_name, arm in sorted(arms.items()):
+                _, recurrent_text_policy = _text_policy_for_arm(arm_name)
                 output_dir = output_root / view / f"seed_{seed}" / arm_name
                 print(
                     "LIVE_RESULT "
@@ -517,6 +520,7 @@ def run_matrix(
                     user_key="role",
                     group_key="user_key",
                     strict_split_audit=True,
+                    recurrent_text_policy=recurrent_text_policy,
                     epsilon_smoothing=1e-6,
                     preclassifier_normalization=view,
                     allow_schema_mismatch=False,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+from argparse import Namespace
 from pathlib import Path
 
 import numpy as np
@@ -189,6 +190,34 @@ def test_generated_text_recurrence_is_reported_without_becoming_identity_leakage
     assert report["normalized_text_label_balance"]["test"]["imbalanced_hashes"] == 1
 
 
+def test_engineered_evaluation_propagates_generated_text_policy(tmp_path, monkeypatch):
+    benign, covert = _paired_fixture(tmp_path)
+
+    class ExpectedAuditStop(Exception):
+        pass
+
+    def capture_audit(fit, validation, test, *, enforce, recurrent_text_policy):
+        assert fit and validation and test
+        assert enforce is True
+        assert recurrent_text_policy == "diagnostic"
+        raise ExpectedAuditStop
+
+    monkeypatch.setattr(evaluation, "audit_split_boundaries", capture_audit)
+    args = Namespace(
+        benign_dir=str(benign),
+        covert_dir=str(covert),
+        group_key="user_key",
+        strict_split_audit=True,
+        recurrent_text_policy="diagnostic",
+        test_size=0.25,
+        validation_size=0.34,
+        seed=42,
+    )
+
+    with pytest.raises(ExpectedAuditStop):
+        evaluation.run_engineered_evaluation(args)
+
+
 def test_fit_only_schema_excludes_validation_only_coordinates():
     fit_sets = [
         FeatureSet({"shared": [1.0]}),
@@ -298,6 +327,69 @@ def test_all_arm_preflight_keeps_recurrent_text_fatal_for_preserving_arm(tmp_pat
             seeds=[42],
             test_size=0.25,
             validation_size=0.34,
+            minimum_test_groups=1,
+        )
+
+
+@pytest.mark.parametrize(
+    ("arm_name", "expected_policy"),
+    [
+        ("no_payload", "fatal"),
+        ("deploystega", "fatal"),
+        ("random_selection", "diagnostic"),
+        ("huffman_gpt2", "diagnostic"),
+        ("mec", "diagnostic"),
+    ],
+)
+def test_matrix_runner_propagates_frozen_arm_text_policy(
+    tmp_path,
+    monkeypatch,
+    arm_name,
+    expected_policy,
+):
+    benign, covert = _paired_fixture(tmp_path)
+    matrix_path = tmp_path / f"matrix-{arm_name}.json"
+    matrix_path.write_text("{}\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        matched,
+        "_validate_matrix",
+        lambda *args, **kwargs: (
+            benign,
+            {arm_name: {"covert_dir": covert}},
+            {},
+        ),
+    )
+    monkeypatch.setattr(matched, "_preflight_split_audits", lambda **kwargs: [])
+
+    class ExpectedRunStop(Exception):
+        pass
+
+    def capture_run(args):
+        assert args.strict_split_audit is True
+        assert args.recurrent_text_policy == expected_policy
+        raise ExpectedRunStop
+
+    monkeypatch.setattr(matched, "run_engineered_evaluation", capture_run)
+
+    with pytest.raises(ExpectedRunStop):
+        matched.run_matrix(
+            matrix_path=matrix_path,
+            output_root=tmp_path / f"output-{arm_name}",
+            observer_views=["drop_lm_length"],
+            seeds=[42],
+            features="behavioral",
+            classifier="rf",
+            target_fpr=0.05,
+            test_size=0.25,
+            validation_size=0.34,
+            workers=1,
+            manifest_path="",
+            allow_incomplete=False,
+            semantic_lm_revision="",
+            semantic_embedding_revision="",
+            semantic_cache_path="",
+            equivalence_margin=0.05,
             minimum_test_groups=1,
         )
 
