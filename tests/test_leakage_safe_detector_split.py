@@ -221,6 +221,58 @@ def test_engineered_split_preparation_propagates_generated_text_policy(
         evaluation.prepare_engineered_evaluation_split(args)
 
 
+def test_engineered_evaluation_reaches_result_serialization(tmp_path):
+    benign = tmp_path / "benign"
+    covert = tmp_path / "covert"
+    benign.mkdir()
+    covert.mkdir()
+    for index in range(40):
+        filename = f"trace_{index:03d}.jsonl"
+        for directory in (benign, covert):
+            _write_trace(
+                directory / filename,
+                actor=f"actor-{index}",
+                repository=f"repo-{index}",
+                source_event=f"event-{index}",
+                text=f"message for event {index}",
+            )
+
+    output = tmp_path / "output"
+    result = evaluation.run_engineered_evaluation(
+        Namespace(
+            benign_dir=str(benign),
+            covert_dir=str(covert),
+            group_key="user_key",
+            strict_split_audit=True,
+            recurrent_text_policy="fatal",
+            test_size=0.25,
+            validation_size=0.25,
+            seed=42,
+            max_files_per_class=None,
+            manifest_path="",
+            features="behavioral",
+            preclassifier_normalization="raw",
+            semantic_lm_revision="",
+            semantic_embedding_revision="",
+            semantic_cache_path="",
+            no_progress=True,
+            workers=1,
+            user_key="role",
+            classifier="rf",
+            target_fpr=0.05,
+            epsilon_smoothing=1e-6,
+            output_dir=str(output),
+            allow_schema_mismatch=False,
+        )
+    )
+
+    assert result["max_files_per_class"] is None
+    assert result["n_fit"] > 0
+    assert result["n_validation"] > 0
+    assert result["n_test"] > 0
+    assert (output / "results.json").is_file()
+
+
 def test_fit_only_schema_excludes_validation_only_coordinates():
     fit_sets = [
         FeatureSet({"shared": [1.0]}),
