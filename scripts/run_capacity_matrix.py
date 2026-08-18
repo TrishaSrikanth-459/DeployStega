@@ -22,6 +22,26 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 from run_matched_baselines import MatchedMatrixError, run_matrix  # noqa: E402
 
 
+def _result_evidence_labels(
+    manifest: Dict[str, Any],
+    *,
+    allow_development_incomplete: bool,
+    technical_smoke: bool,
+) -> Dict[str, Any]:
+    """Return fail-closed evidence labels for the selected execution mode."""
+    if technical_smoke:
+        return {
+            "analysis_type": "technical_all_arm_execution_smoke",
+            "evidence_stage": "technical_smoke_spent_partition",
+            "paper_claim_eligible": False,
+        }
+    return {
+        "analysis_type": "prospective_retrained_capacity_sweep",
+        "evidence_stage": manifest.get("evidence_stage", "final"),
+        "paper_claim_eligible": not allow_development_incomplete,
+    }
+
+
 def _write_capacity_checkpoint(
     *,
     output_root: Path,
@@ -65,10 +85,19 @@ def main() -> None:
         type=int,
         help="Run exactly one declared capacity without changing its frozen analysis.",
     )
-    parser.add_argument(
+    execution_mode = parser.add_mutually_exclusive_group()
+    execution_mode.add_argument(
         "--allow-development-incomplete",
         action="store_true",
         help="Allow only the explicitly labeled v3 development two-arm matrix.",
+    )
+    execution_mode.add_argument(
+        "--technical-smoke",
+        action="store_true",
+        help=(
+            "Run a complete matrix only to validate execution. Results are forcibly "
+            "labeled non-paper technical evidence from a spent partition."
+        ),
     )
     args = parser.parse_args()
 
@@ -184,14 +213,17 @@ def main() -> None:
             flush=True,
         )
 
+    evidence_labels = _result_evidence_labels(
+        manifest,
+        allow_development_incomplete=args.allow_development_incomplete,
+        technical_smoke=args.technical_smoke,
+    )
     summary = {
         "schema_version": 1,
-        "analysis_type": "prospective_retrained_capacity_sweep",
+        "analysis_type": evidence_labels["analysis_type"],
         "post_hoc_score_filtering": False,
-        "evidence_stage": manifest.get("evidence_stage", "final"),
-        "paper_claim_eligible": (
-            False if args.allow_development_incomplete else True
-        ),
+        "evidence_stage": evidence_labels["evidence_stage"],
+        "paper_claim_eligible": evidence_labels["paper_claim_eligible"],
         "settings": results,
     }
     (args.output_root / "capacity_results.json").write_text(
