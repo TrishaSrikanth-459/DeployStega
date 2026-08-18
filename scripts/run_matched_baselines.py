@@ -28,11 +28,9 @@ sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 from adversarial_evaluation import (  # noqa: E402
-    audit_split_boundaries,
-    build_file_entries,
+    prepare_engineered_evaluation_split,
     require_immutable_model_revision,
     run_engineered_evaluation,
-    split_entries_by_group,
 )
 from equivalence import auc_equivalence_decision  # noqa: E402
 from routing.trace_permutation import (  # noqa: E402
@@ -368,32 +366,26 @@ def _preflight_split_audits(
     reports: List[Dict[str, Any]] = []
     for arm_name, arm in sorted(arms.items()):
         text_behavior, recurrent_text_policy = _text_policy_for_arm(arm_name)
-        entries = build_file_entries(
-            str(benign_dir),
-            str(arm["covert_dir"]),
-            "user_key",
-            connect_repositories=True,
-        )
         for seed in seeds:
-            trainval_entries, test_entries = split_entries_by_group(
-                entries,
-                test_size,
-                seed,
-                f"preflight train/test arm={arm_name} seed={seed}",
-            )
-            fit_entries, validation_entries = split_entries_by_group(
-                trainval_entries,
-                validation_size,
-                seed + 17,
-                f"preflight fit/validation arm={arm_name} seed={seed}",
-            )
-            audit = audit_split_boundaries(
-                fit_entries,
-                validation_entries,
-                test_entries,
-                enforce=True,
+            arguments = argparse.Namespace(
+                benign_dir=str(benign_dir),
+                covert_dir=str(arm["covert_dir"]),
+                group_key="user_key",
+                strict_split_audit=True,
                 recurrent_text_policy=recurrent_text_policy,
+                test_size=test_size,
+                validation_size=validation_size,
+                seed=seed,
+                max_files_per_class=None,
             )
+            (
+                _,
+                _,
+                _,
+                _,
+                test_entries,
+                audit,
+            ) = prepare_engineered_evaluation_split(arguments)
             observed_test_groups = len({entry.group for entry in test_entries})
             if observed_test_groups < minimum_test_groups:
                 raise MatchedMatrixError(
