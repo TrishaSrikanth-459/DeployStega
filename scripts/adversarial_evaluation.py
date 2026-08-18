@@ -2560,6 +2560,9 @@ def length_ablation_auc(
 # ----------------------------------------------------------------------
 def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     strict_split_audit = bool(getattr(args, "strict_split_audit", False))
+    recurrent_text_policy = str(
+        getattr(args, "recurrent_text_policy", "fatal") or "fatal"
+    )
     entries = build_file_entries(
         args.benign_dir,
         args.covert_dir,
@@ -2590,6 +2593,7 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         val_entries,
         test_entries,
         enforce=strict_split_audit,
+        recurrent_text_policy=recurrent_text_policy,
     )
 
     print(f"Fit files : {len(fit_entries)}")
@@ -2894,6 +2898,9 @@ def run_bert_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
     ).strip()
 
     strict_split_audit = bool(getattr(args, "strict_split_audit", False))
+    recurrent_text_policy = str(
+        getattr(args, "recurrent_text_policy", "fatal") or "fatal"
+    )
     entries = build_file_entries(
         args.benign_dir,
         args.covert_dir,
@@ -2915,6 +2922,7 @@ def run_bert_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         val_entries,
         test_entries,
         enforce=strict_split_audit,
+        recurrent_text_policy=recurrent_text_policy,
     )
 
     fit_samples = collect_text_samples(fit_entries)
