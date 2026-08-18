@@ -2628,6 +2628,9 @@ def run_engineered_evaluation(args: argparse.Namespace) -> Dict[str, Any]:
         test_entries,
         split_leakage_audit,
     ) = prepare_engineered_evaluation_split(args)
+    # This value is also recorded in the result metadata below. Keep the
+    # serialization scope independent of the split helper's local variables.
+    max_files_per_class = getattr(args, "max_files_per_class", None)
 
     print(f"Fit files : {len(fit_entries)}")
     print(f"Val files : {len(val_entries)}")
